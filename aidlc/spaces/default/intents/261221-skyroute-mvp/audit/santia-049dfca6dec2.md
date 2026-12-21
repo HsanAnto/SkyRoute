@@ -12424,3 +12424,396 @@
 **Message**: You're closing phase 0 (the walking skeleton) of the SkyRoute MVP; the end-to-end check passes and your search's trace is in Jaeger. I'm waiting on a GitHub repository, the SONAR_TOKEN secret, a licen
 
 ---
+
+## Human Turn
+**Timestamp**: 2026-12-21T20:59:28Z
+**Event**: HUMAN_TURN
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Origin**: person
+**Source**: typed
+**Message Id**: 8f6a2157
+**Open Questions**: 3d523d4f, 0fd4644f, 12e42ee5, b875b039, 48cdd7d4
+
+---
+
+## Sensor Fired
+**Timestamp**: 2026-12-21T21:02:44Z
+**Event**: SENSOR_FIRED
+**Fire id**: a30481ba
+**Sensor ID**: linter
+**Stage slug**: functional-design
+**Unit**: u10-payment-service
+**Output path**: spikes-scratch/ts-strict/probe.ts
+
+---
+
+## Sensor Passed
+**Timestamp**: 2026-12-21T21:02:45Z
+**Event**: SENSOR_PASSED
+**Fire id**: a30481ba
+**Sensor ID**: linter
+**Stage slug**: functional-design
+**Unit**: u10-payment-service
+**Output path**: spikes-scratch/ts-strict/probe.ts
+**Duration ms**: 133
+**Note**: tool-unavailable
+
+---
+
+## Sensor Fired
+**Timestamp**: 2026-12-21T21:02:45Z
+**Event**: SENSOR_FIRED
+**Fire id**: 496d023b
+**Sensor ID**: type-check
+**Stage slug**: functional-design
+**Unit**: u10-payment-service
+**Output path**: spikes-scratch/ts-strict/probe.ts
+
+---
+
+## Sensor Could Not Run
+**Timestamp**: 2026-12-21T21:02:45Z
+**Event**: SENSOR_COULD_NOT_RUN
+**Fire id**: 496d023b
+**Sensor ID**: type-check
+**Stage slug**: functional-design
+**Unit**: u10-payment-service
+**Output path**: spikes-scratch/ts-strict/probe.ts
+**Duration ms**: 122
+**Note**: script-error: exit-1
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-21T21:06:59Z
+**Event**: HUMAN_TURN
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Origin**: person
+**Source**: picker
+**Picked**: ["One repo project"]
+**Message Id**: 55fb0e42
+**Open Questions**: 3d523d4f, 0fd4644f, 12e42ee5, b875b039, 48cdd7d4
+
+---
+
+## Question Replied
+**Timestamp**: 2026-12-21T21:06:59Z
+**Event**: QUESTION_REPLIED
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question**: CI currently analyzes each service as its own SonarCloud project (`<org>_skyroute-api-gateway`, `_skyroute-search-service`, `_skyroute-provider-ignav`; the frontend isn't analyzed), but you imported one project for the whole repository. With SONAR_TOKEN set, these steps will fail. How should CI analyze?
+**Reply**: One repo project
+**Options**: ["One repo project","Project per service"]
+
+---
+
+## Session Compacted
+**Timestamp**: 2026-12-21T21:07:13Z
+**Event**: SESSION_COMPACTED
+**Current Stage**: functional-design
+**State Validity**: valid
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-21T21:08:48Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: unknown
+**Agent ID**: a680d97df9492d17e
+**Message**: <summary>\n1. Primary Request and Intent:\n   - **Original intent.** The user started with `/aidlc --scope mvp`: "Build the SkyRoute MVP: phases 0 to 3 of docs/07-backlog.md (foundation, search with one
+
+---
+
+## Stage Start
+**Timestamp**: 2026-12-21T21:14:08Z
+**Event**: STAGE_STARTED
+**Stage**: build-and-test
+**Agent**: aidlc-quality-agent
+**Workflow**: single-stage:build-and-test
+**Scope**: mvp
+**Kept Copy**: none
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:26:06Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/build-instructions.md
+**Context**: construction > build-and-test > build-instructions.md
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:26:14Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/integration-test-instructions.md
+**Context**: construction > build-and-test > integration-test-instructions.md
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:26:56Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/test-results.md
+**Context**: construction > build-and-test > test-results.md
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:27:25Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/build-and-test-summary.md
+**Context**: construction > build-and-test > build-and-test-summary.md
+
+---
+
+## Artifact Updated
+**Timestamp**: 2026-12-21T21:27:32Z
+**Event**: ARTIFACT_UPDATED
+**Tool**: Edit
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/build-and-test-summary.md
+**Context**: construction > build-and-test > build-and-test-summary.md
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:27:42Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/cross-unit-traceability.md
+**Context**: construction > build-and-test > cross-unit-traceability.md
+
+---
+
+## Artifact Updated
+**Timestamp**: 2026-12-21T21:27:55Z
+**Event**: ARTIFACT_UPDATED
+**Tool**: Edit
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/build-and-test/cross-unit-traceability.md
+**Context**: construction > build-and-test > cross-unit-traceability.md
+
+---
+
+## Stage Completion
+**Timestamp**: 2026-12-21T21:27:56Z
+**Event**: STAGE_COMPLETED
+**Stage**: build-and-test
+**Details**: Single-stage run of build-and-test completed
+**Workflow**: single-stage:build-and-test
+
+---
+
+## Stage Start
+**Timestamp**: 2026-12-21T21:27:59Z
+**Event**: STAGE_STARTED
+**Stage**: ci-pipeline
+**Agent**: aidlc-pipeline-deploy-agent
+**Workflow**: single-stage:ci-pipeline
+**Scope**: mvp
+**Kept Copy**: none
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:28:26Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-pipeline-questions.md
+**Context**: construction > ci-pipeline > ci-pipeline-questions.md
+
+---
+
+## Decision Recorded
+**Timestamp**: 2026-12-21T21:28:29Z
+**Event**: DECISION_RECORDED
+**Stage**: ci-pipeline
+**Decision**: SonarCloud organization and project key
+**Options**: hsananto / HsanAnto_SkyRoute,Other
+**Workflow**: single-stage:ci-pipeline
+**Question Id**: 50e05f28
+**Question Type**: stage-question
+**Question Chat**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question Shows**: sha256:f20029d51eb4353ad0e23661355e7b72346c814c39f39de0d9df86be692827b8
+
+---
+
+## Decision Recorded
+**Timestamp**: 2026-12-21T21:28:30Z
+**Event**: DECISION_RECORDED
+**Stage**: ci-pipeline
+**Decision**: Does a failed SonarCloud quality gate block the pull request?
+**Options**: Yes, block,No, report only,Other
+**Workflow**: single-stage:ci-pipeline
+**Question Id**: cab98eb7
+**Question Type**: stage-question
+**Question Chat**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question Shows**: sha256:1aecd3db6839629d5d24a4f528a99df9526735e18a0fff2e4daebb092c8c45a5
+
+---
+
+## Decision Recorded
+**Timestamp**: 2026-12-21T21:28:30Z
+**Event**: DECISION_RECORDED
+**Stage**: ci-pipeline
+**Decision**: Which checks to require on main after the first pull request
+**Options**: All seven,Without sonarcloud,Other
+**Workflow**: single-stage:ci-pipeline
+**Question Id**: 7b3582f0
+**Question Type**: stage-question
+**Question Chat**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question Shows**: sha256:0180c0f22298888f3841d05719ba4fa3d1145f1fc0ea8998e4916b9795b97915
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-21T21:30:20Z
+**Event**: HUMAN_TURN
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Origin**: person
+**Source**: picker
+**Picked**: ["Yes, block","All seven"]
+**Message Id**: 094e1197
+**Open Questions**: 3d523d4f, 0fd4644f, 12e42ee5, b875b039, 48cdd7d4, 50e05f28, cab98eb7, 7b3582f0
+**Questions Digest**: {"file":"aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-pipeline-questions.md","entries":{"Q1":"e5c85d62609b114e","Q2":"632ee257cb0f6e0f","Q3":"38b752d5f1bf69ca"}}
+
+---
+
+## Question Replied
+**Timestamp**: 2026-12-21T21:30:20Z
+**Event**: QUESTION_REPLIED
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question**: Should a failed SonarCloud quality gate block the pull request?
+**Reply**: Yes, block
+**Options**: ["Yes, block","No, report only"]
+
+---
+
+## Question Replied
+**Timestamp**: 2026-12-21T21:30:20Z
+**Event**: QUESTION_REPLIED
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question**: Which checks should be required on main once the first pull request has run them?
+**Reply**: All seven
+**Options**: ["All seven","Without sonarcloud"]
+
+---
+
+## Question Answered
+**Timestamp**: 2026-12-21T21:30:24Z
+**Event**: QUESTION_ANSWERED
+**Stage**: ci-pipeline
+**Details**: Yes, block
+**Workflow**: single-stage:ci-pipeline
+**Message Id**: 094e1197
+**Person Reply**: Yes, block\nAll seven
+
+---
+
+## Question Answered
+**Timestamp**: 2026-12-21T21:30:25Z
+**Event**: QUESTION_ANSWERED
+**Stage**: ci-pipeline
+**Details**: All seven
+**Workflow**: single-stage:ci-pipeline
+**Message Id**: 094e1197
+**Person Reply**: Yes, block\nAll seven
+
+---
+
+## Decision Recorded
+**Timestamp**: 2026-12-21T21:30:32Z
+**Event**: DECISION_RECORDED
+**Stage**: ci-pipeline
+**Decision**: Does this all look correct before I generate the artifact?
+**Options**: Looks correct,Request changes
+**Checkpoint**: Consolidated Summary Confirmation
+**Questions File**: aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-pipeline-questions.md
+**Workflow**: single-stage:ci-pipeline
+**Question Id**: ad0f57ad
+**Question Type**: summary-confirmation
+**Question Chat**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question Shows**: sha256:193f313a63a862c0c541707e22d6d100877f55f6d6dc8423599ebd7642e106e2
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-21T21:31:06Z
+**Event**: HUMAN_TURN
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Origin**: person
+**Source**: picker
+**Picked**: ["Looks correct"]
+**Message Id**: 637a4049
+**Open Questions**: 3d523d4f, 0fd4644f, 12e42ee5, b875b039, 48cdd7d4, 50e05f28, cab98eb7, 7b3582f0, ad0f57ad
+**Questions Digest**: {"file":"aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-pipeline-questions.md","entries":{"Q1":"e5c85d62609b114e","Q2":"632ee257cb0f6e0f","Q3":"38b752d5f1bf69ca","Consolidated Summary Confirmation":"a2ba953cb2af0650"}}
+
+---
+
+## Question Replied
+**Timestamp**: 2026-12-21T21:31:07Z
+**Event**: QUESTION_REPLIED
+**Session**: 8e8c7f4e-6f2a-4438-bec9-bd58de459dd9
+**Question**: Does this all look correct before I generate the artifact?
+**Question Id**: ad0f57ad
+**Reply**: Looks correct
+**Options**: ["Looks correct","Request changes"]
+
+---
+
+## Summary Confirmation Recorded
+**Timestamp**: 2026-12-21T21:31:10Z
+**Event**: SUMMARY_CONFIRMATION_RECORDED
+**Stage**: ci-pipeline
+**Details**: Looks correct
+**Checkpoint**: Consolidated Summary Confirmation
+**Questions File**: aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-pipeline-questions.md
+**Questions SHA-256**: df013fcebdc83453f073f41fbb095c314325d2da4ecee65a0eae869ca2988aec
+**Hash Scope**: confirmed-content-v2
+**Workflow**: single-stage:ci-pipeline
+**Message Id**: 637a4049
+**Person Reply**: Looks correct
+**Summary Authorization Id**: 065aef6842c0aeaaaec9f26ca2d359f8d083dc787a49d174a12959d23465e0bf
+**Git Name**: HsanAnto
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:31:39Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/ci-config.md
+**Context**: construction > ci-pipeline > ci-config.md
+**Summary Authorization Id**: 065aef6842c0aeaaaec9f26ca2d359f8d083dc787a49d174a12959d23465e0bf
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:31:47Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/construction/ci-pipeline/quality-gates.md
+**Context**: construction > ci-pipeline > quality-gates.md
+**Summary Authorization Id**: 065aef6842c0aeaaaec9f26ca2d359f8d083dc787a49d174a12959d23465e0bf
+
+---
+
+## Artifact Created
+**Timestamp**: 2026-12-21T21:31:55Z
+**Event**: ARTIFACT_CREATED
+**Tool**: Write
+**File**: <project-dir>/aidlc/spaces/default/intents/261221-skyroute-mvp/verification/phase-check-construction.md
+**Context**: verification > phase-check-construction.md
+
+---
+
+## Stage Completion
+**Timestamp**: 2026-12-21T21:31:57Z
+**Event**: STAGE_COMPLETED
+**Stage**: ci-pipeline
+**Details**: Single-stage run of ci-pipeline completed
+**Workflow**: single-stage:ci-pipeline
+
+---
