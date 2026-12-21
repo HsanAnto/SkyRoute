@@ -1,0 +1,17 @@
+# Test profile: automated tests. The adapter is a WireMock server whose URL the tests set; stores, when
+# phase 1 adds Redis, run in Testcontainers (never in-memory substitutes, BR1.7).
+skyroute:
+  search:
+    ignav:
+      base-url: http://localhost:1
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      sampler: always-on
+      export:
+        otlp:
+          endpoint: http://localhost:1/v1/traces

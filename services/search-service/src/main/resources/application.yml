@@ -1,0 +1,54 @@
+# search-service (phase 0 stub): settings shared by every profile. Profile files: application-local.yml,
+# application-test.yml, application-aws.yml (phase 5 placeholder).
+spring:
+  application:
+    name: search-service
+  profiles:
+    default: local
+  main:
+    banner-mode: off
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8081
+  shutdown: graceful
+
+skyroute:
+  search:
+    ignav:
+      base-url: ${PROVIDER_IGNAV_URL:}
+      # Total time for one call to the adapter, connect included (C2, NFR16.2); connect alone gets 1 s.
+      timeout: 3s
+      connect-timeout: 1s
+
+management:
+  server:
+    port: 9081
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  opentelemetry:
+    tracing:
+      export:
+        timeout: 2s
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:}
+          timeout: 2s
+          connect-timeout: 1s
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
