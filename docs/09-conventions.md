@@ -4,11 +4,10 @@
 
 ```
 SkyRoute/
-├── AGENTS.md                  # instructions for AI coding agents
 ├── README.md
 ├── docs/                      # this documentation and the ADRs
-├── aidlc/                     # AI-DLC workflow records (generated)
-├── .claude/                   # Claude Code agents, skills, hooks and permissions
+├── aidlc/                     # AI-DLC rules (memory/) and workflow records (intents/)
+├── .claude/                   # Claude Code configuration and the AI-DLC engine
 ├── contracts/
 │   ├── openapi/               # one .yaml per API (public and internal)
 │   └── events/                # JSON Schema for each event
@@ -70,11 +69,13 @@ The project follows the **AI-Driven Development Life Cycle (AI-DLC)** with **Cla
 
 | Element | Location | Purpose |
 | --- | --- | --- |
-| `AGENTS.md` | Repository root | Project map for any coding agent: structure, commands, conventions and non-negotiable rules |
-| AI-DLC records | `aidlc/` | Per-intent history: questions and answers, approved requirements, units of work, designs and audit trail |
-| Agents | `.claude/agents/` | Project-specific roles with limited permissions |
-| Skills | `.claude/skills/` | Reusable step-by-step procedures (for example, scaffolding a service or a provider adapter) |
-| Hooks and permissions | `.claude/settings.json` | Automated checks and guardrails enforced by the tool |
+| Project rules | `aidlc/spaces/default/memory/project.md` | Single source of project instructions for the agent: context, stack, code style, decisions, forbidden and mandated behavior. Loaded in every Claude Code session |
+| Team practices | `aidlc/spaces/default/memory/team.md` | Ways of working affirmed during the AI-DLC practices-discovery stage |
+| AI-DLC records | `aidlc/spaces/default/intents/` | Per-intent history: questions and answers, approved requirements, units of work, designs and audit trail |
+| AI-DLC engine | `.claude/` (agents, skills, hooks, sensors, tools, `CLAUDE.md`) | Installed and updated by the `aidlc` CLI. Not edited by hand |
+| Project guardrails | `.claude/settings.json` (`permissions.deny`) | Blocks the agent from reading or editing secrets and environment files |
+
+There is no `AGENTS.md` or root `CLAUDE.md`: Claude Code loads the AI-DLC onboarding from `.claude/CLAUDE.md`, which imports the rules in `aidlc/spaces/default/memory/`.
 
 Rules:
 
@@ -82,4 +83,6 @@ Rules:
 2. Every pull request states which parts were AI-generated and how they were validated.
 3. Architecture decisions are made by the author and recorded as ADRs.
 4. `docs/` describes the system as it is; `aidlc/` records how each part was decided and built. Once a decision in `aidlc/` is final, it is reflected in `docs/` or in an ADR.
-5. Every recurring agent mistake becomes a permanent improvement to the harness: a rule in `AGENTS.md`, a skill, a hook or a test.
+5. Project-specific agents and skills are added under `.claude/` only when a recurring need appears that the AI-DLC agents and skills do not cover.
+6. Every recurring agent mistake becomes a permanent improvement to the harness: a correction in `project.md`, a skill, a guardrail or a test.
+7. After upgrading AI-DLC, check that `.claude/settings.json` still contains the project's `permissions.deny` rules.

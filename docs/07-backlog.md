@@ -23,7 +23,7 @@ Every phase delivers a usable end-to-end product (backend and frontend). Estimat
 - [ ] F0-4 `api-gateway` with routing, CORS and correlation ID.
 - [ ] F0-5 Angular project with layout, routing, Angular Material and an HTTP client with a correlation interceptor.
 - [ ] F0-6 GitHub Actions: build and tests per service (path filters) and `gitleaks`.
-- [ ] F0-7 AI-assisted development harness: `AGENTS.md`, Claude Code agents, skills and hooks.
+- [x] F0-7 AI-assisted development setup: AI-DLC for Claude Code, project rules in `aidlc/spaces/default/memory/project.md` and secret-access guardrails.
 
 ## Phase 1 - Search with one provider
 
