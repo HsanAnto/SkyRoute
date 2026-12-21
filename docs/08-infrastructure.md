@@ -70,11 +70,11 @@ A personal project does not need to run around the clock.
 | `secret-scan.yml` | Every pull request and push to `main` | `gitleaks` across the whole repository |
 | `sonar.yml` | Every pull request and push to `main` | Runs the tests of every service and the frontend, then one SonarCloud analysis of the whole repository with all JaCoCo and frontend coverage reports. `.claude/`, `aidlc/` and `docs/` are excluded (framework files, workflow records and documentation, not project code) |
 | `e2e.yml` | Pull requests to `main` | Starts the stack with Compose and runs `scripts/verify.sh`; Playwright joins in phase 1 |
-| `image-scan.yml` | Weekly, or manual | Trivy report on the pinned third-party images of the Compose stack (report only) |
+| `image-scan.yml` | Weekly, or manual | Trivy report on the pinned third-party images of the Compose stack, read from the Compose file (report only) |
 | `deploy.yml` | `v*` tags or manual dispatch (phase 5) | Images to ECR, `terraform apply`, deployment to ECS and S3 |
 
 - Each workflow reports its result check on every pull request, also when its path filter skips the work, so the checks can be required on `main`. Required checks: `gateway-result`, `search-result`, `ignav-result`, `frontend-result`, `e2e-result`, `secret-scan` and `sonarcloud`; a new service adds its own `<service>-result`.
 - The SonarCloud analysis waits for the quality gate: a failed gate fails the `sonarcloud` check and blocks the merge.
-- Dependabot proposes updates for Maven, npm, Docker images and GitHub Actions.
+- Dependabot proposes minor and patch updates monthly, in one grouped pull request per ecosystem (Maven, npm, Docker, Docker Compose, GitHub Actions). Major versions are ignored and only change through a deliberate decision and an ADR. nginx also ignores minor versions, to stay on its stable line. Security updates are not limited by these rules. Dependabot has no security updates for Docker and Docker Compose images, so Trivy covers those.
 - SonarCloud uses one project for the repository, with Automatic Analysis disabled; the analysis needs the `SONAR_TOKEN` secret and the `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION` repository variables, and is skipped with a notice without them. Settings are in `sonar-project.properties`.
 - AWS credentials in GitHub Actions use **OIDC** (no long-lived access keys).
