@@ -1,0 +1,39 @@
+name: image-scan
+
+# Weekly Trivy report on the pinned third-party images of the Compose stack. Reports only: it never blocks a pull
+# request and is not a required check. A critical finding is fixed by bumping the pinned tag (Dependabot proposes it).
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: scan ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - postgres:18.7-alpine
+          - redis:8.8.6-alpine
+          - keycloak/keycloak:26.8.4
+          - axllent/mailpit:v1.35.1
+          - wiremock/wiremock:3.13.3
+          - otel/opentelemetry-collector-contrib:0.167.0
+          - jaegertracing/jaeger:2.23.0
+          - prom/prometheus:v3.17.0
+          - grafana/grafana:13.3.3
+    steps:
+      - name: Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+          format: table

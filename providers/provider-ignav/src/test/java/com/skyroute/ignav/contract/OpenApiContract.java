@@ -1,0 +1,59 @@
+package com.skyroute.ignav.contract;
+
+import com.networknt.schema.Error;
+import com.networknt.schema.InputFormat;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
+/**
+ * Validates JSON documents against a schema of an OpenAPI 3.1 file in {@code contracts/} (team Testing Posture:
+ * the adapters are validated against the files in {@code contracts/}). OpenAPI 3.1 schemas are JSON Schema 2020-12,
+ * so the spec is read as YAML, turned into JSON and registered under a local IRI.
+ */
+public final class OpenApiContract {
+
+    private static final Path CONTRACTS = Path.of("..", "..", "contracts", "openapi");
+    private static final String BASE_IRI = "https://contracts.skyroute.local/openapi/";
+
+    private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(
+            SpecificationVersion.DRAFT_2020_12, builder -> builder.schemas(OpenApiContract::loadAsJson));
+
+    private OpenApiContract() {}
+
+    /**
+     * @param file file name under {@code contracts/openapi/}, for example {@code provider-internal.yaml}
+     * @param schemaName name under {@code components/schemas}
+     * @param json the document to check
+     * @return the validation messages; empty when the document conforms
+     */
+    public static List<String> validate(String file, String schemaName, String json) {
+        Schema schema = REGISTRY.getSchema(SchemaLocation.of(BASE_IRI + file + "#/components/schemas/" + schemaName));
+        return schema.validate(json, InputFormat.JSON).stream()
+                .map(Error::toString)
+                .toList();
+    }
+
+    private static String loadAsJson(String iri) {
+        if (!iri.startsWith(BASE_IRI)) {
+            return null;
+        }
+        Path spec = CONTRACTS
+                .resolve(iri.substring(BASE_IRI.length()))
+                .toAbsolutePath()
+                .normalize();
+        try {
+            JsonNode tree = new YAMLMapper().readTree(Files.readString(spec));
+            return new JsonMapper().writeValueAsString(tree);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Contract file not readable: " + spec, e);
+        }
+    }
+}

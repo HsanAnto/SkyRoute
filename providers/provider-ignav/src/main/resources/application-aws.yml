@@ -1,0 +1,2 @@
+# AWS profile: placeholder. Filled in phase 5 (Terraform and ECS Fargate, docs/08-infrastructure.md).
+# The Ignav API key will come from AWS Secrets Manager through the IGNAV_API_KEY environment variable.

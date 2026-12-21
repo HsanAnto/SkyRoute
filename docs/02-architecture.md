@@ -85,23 +85,27 @@ flowchart LR
   PA --> PADB
 ```
 
+The diagram shows the target system. In the MVP (phases 0 to 3), `notification-service`, `price-alert-service` and `provider-duffel` do not exist yet, `booking-service` calls `payment-service` synchronously and decides from its answer (payment events start in phase 4), and the booking events go to one SNS topic with no queue or consumer.
+
 ## Services
 
-| Service | Responsibility | Owned data | Local port |
-| --- | --- | --- | --- |
-| `frontend` | Angular SPA: search, results, seat map, checkout, my bookings, alerts | - | 4200 |
-| `api-gateway` | Single entry point, routing, JWT validation, CORS, rate limiting, correlation ID | - | 8080 |
-| `search-service` | Orchestrates search: parallel provider calls, normalization, de-duplication, ranking, caching and quota control | Redis | 8081 |
-| `booking-service` | Booking lifecycle and saga orchestration (seat, payment, confirmation) | PostgreSQL `booking` | 8082 |
-| `payment-service` | Simulated, idempotent payments with test cards that approve or decline | PostgreSQL `payment` | 8083 |
-| `notification-service` | Consumes events and sends emails (Mailpit locally, SES on AWS) | - | 8084 |
-| `price-alert-service` | Price alerts: stores watched routes, re-runs searches periodically and publishes `price.dropped` | PostgreSQL `alerts` | 8085 |
-| `provider-ignav` | Ignav adapter (real fares and booking links) | - | 8091 |
-| `provider-serpapi` | SerpApi Google Flights adapter (real fares) | - | 8092 |
-| `provider-duffel` | Duffel adapter in test mode (offers and orders) | - | 8093 |
-| `skyroute-air` | Simulated airline: routes, flights, seat inventory, holds and ticketing | PostgreSQL `skyroute_air` | 8094 |
+| Service | Responsibility | Owned data | Local port | From phase |
+| --- | --- | --- | --- | --- |
+| `frontend` | Angular SPA: search, results, seat map, checkout, my bookings, alerts | - | 4200 | 0 |
+| `api-gateway` | Single entry point, routing, JWT validation, CORS, rate limiting, correlation ID | - | 8080 | 0 |
+| `search-service` | Orchestrates search: parallel provider calls, normalization, de-duplication, ranking, caching and quota control | Redis | 8081 | 0 (stub), 1 |
+| `booking-service` | Booking lifecycle and saga orchestration (seat, payment, confirmation) | PostgreSQL `booking` | 8082 | 3 |
+| `payment-service` | Simulated, idempotent payments with test cards that approve or decline | PostgreSQL `payment` | 8083 | 3 |
+| `notification-service` | Consumes events and sends emails (Mailpit locally, SES on AWS) | - | 8084 | 4 |
+| `price-alert-service` | Price alerts: stores watched routes, re-runs searches periodically and publishes `price.dropped` | PostgreSQL `alerts` | 8085 | 4 |
+| `provider-ignav` | Ignav adapter (real fares and booking links) | - | 8091 | 0 (stub), 1 |
+| `provider-serpapi` | SerpApi Google Flights adapter (real fares) | - | 8092 | 2 |
+| `provider-duffel` | Duffel adapter in test mode (offers and orders) | - | 8093 | 4 |
+| `skyroute-air` | Simulated airline: routes, flights, seat inventory, holds and ticketing | PostgreSQL `skyroute_air` | 8094 | 2 |
 
-Local supporting infrastructure: PostgreSQL 5432, Redis 6379, Keycloak 8180, LocalStack 4566, Mailpit 8025, Prometheus 9090, Grafana 3000, Jaeger 16686.
+Of the services, only `frontend` and `api-gateway` publish a port on the host (bound to `127.0.0.1`); the other services are reached on the Compose network. Their local ports are the ports they listen on inside it.
+
+Local supporting infrastructure: PostgreSQL 5432, Redis 6379, Keycloak 8180, Mailpit 8025, OpenTelemetry Collector 4318 (OTLP over HTTP), Prometheus 9090, Grafana 3000, Jaeger 16686, and LocalStack 4566 from phase 3. The gateway and PostgreSQL host ports are configurable (`GATEWAY_PORT`, `POSTGRES_PORT`), see [Infrastructure](08-infrastructure.md).
 
 ## Communication
 
@@ -110,33 +114,46 @@ Local supporting infrastructure: PostgreSQL 5432, Redis 6379, Keycloak 8180, Loc
 | Synchronous | Frontend to gateway to services; search to providers; booking to skyroute-air and payment | REST/JSON over HTTP, `RestClient` with Resilience4j |
 | Asynchronous | Booking, payment and price events | SNS (publish) and SQS (one queue per consumer); transactional outbox for reliable publishing |
 
-### Resilience rules (Resilience4j)
+### Timeouts and resilience rules
+
+Every timeout is a total time, connection included, and each inner limit fires before the outer one.
 
 | Call | Timeout | Retries | Circuit breaker |
 | --- | --- | --- | --- |
-| search to each provider | 3 s | 1 (network errors only) | Yes, per provider |
-| booking to skyroute-air | 2 s | 0 (operations use an idempotency key) | Yes |
+| browser to gateway | 10 s | 0 | No |
+| gateway to each service | 4 s | 0 | No |
+| search (whole fan-out) | 4 s deadline for the answer | - | - |
+| search to each provider | 3 s | 1, inside the 3 s budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
+| adapter to its external provider (or WireMock) | 2 s | 0 | No |
+| booking to skyroute-air | 2 s | 0 (operations use the booking ID as idempotency key), except ticketing: up to 2 retries after 1 s and 2 s, within the 30 s payment grace | Yes |
 | booking to payment | 3 s | 1, with the same idempotency key | Yes |
+
+Phase 0 applies the timeouts only. Retries and circuit breakers arrive with Resilience4j in phase 2 (F2-3) for search, and in phase 3 for the booking calls.
+
+When the gateway cannot get an answer from a service it answers with Problem Details itself: `504 /problems/upstream-timeout` when the service did not answer within the route timeout, `503 /problems/service-unavailable` when it could not be reached.
 
 ## Data
 
-- **One database per service** on a single PostgreSQL instance (local and RDS), with separate schemas and users. Migrations with Flyway.
-- **Redis** for per-provider search cache, per-provider quota counters and gateway rate limiting.
-- **Airports:** the OurAirports open dataset, loaded by `search-service` at startup (license to be verified during integration).
+- **One database per service** on a single PostgreSQL instance (local and RDS), with separate schemas and users. Migrations with Flyway, added with the first service that has a database (`skyroute-air`, phase 2). Migrations are forward-only and stay compatible with the previous version (expand, then contract).
+- **Redis** for per-provider search cache, provider quota counters (Ignav lifetime total, SerpApi monthly, daily cap per real provider) and gateway rate limiting. `search-service` checks the counters before calling a provider ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)).
+- **Exchange rates:** fixed USD, EUR and COP rates in one configuration file (`infra/config/exchange-rates.yaml`, schema in `contracts/config/`), mounted read-only into `search-service` and `booking-service`, which convert prices. Amounts are decimal values, never floating point.
+- **Airports:** the OurAirports open dataset, loaded by `search-service` at startup (license to be verified during integration); if that is trimmed, a static list of the 15 SkyRoute Air airports plus the 50 busiest airports in the Americas and Europe.
 
 ## Security
 
-- OAuth 2.0 / OIDC: the frontend obtains tokens from the identity provider (Authorization Code with PKCE); the gateway validates the JWT and propagates the user to downstream services.
-- Search is public; bookings, payments and alerts require authentication.
+- OAuth 2.0 / OIDC: the frontend obtains tokens from the identity provider (Authorization Code with PKCE); the gateway validates the JWT and propagates the user to downstream services in `X-User-Id` (the JWT `sub` claim). Any `X-User-Id` sent by the browser is removed by the gateway.
+- Search, airports, offers and seat maps are public; bookings, payments and alerts require authentication. A traveler only reaches their own bookings; another user's booking answers `404`.
+- The seat map is the one public route into `skyroute-air` (read-only); every other `skyroute-air` operation is internal ([ADR 0009](adr/0009-public-seat-map-route.md)).
+- CORS allows only the frontend origin, at the gateway and at the OpenTelemetry Collector (browser spans).
 - Provider API keys live only in environment variables (local) and AWS Secrets Manager (cloud). Never in the repository.
 - Internal service-to-service traffic stays inside the private network (Docker network or VPC).
 
 ## Observability
 
-- `X-Correlation-Id` is generated at the gateway and propagated to every service and event.
-- Distributed tracing with OpenTelemetry (Jaeger locally, X-Ray on AWS).
+- `X-Correlation-Id` is set at the gateway and propagated to every service and event. A missing value gets a new UUID; a valid UUID in any case is kept as the same value, normalized to lowercase; anything else is replaced by a new UUID and never logged or echoed. The lowercase value is forwarded, logged, traced (`correlation.id` span attribute) and echoed in every response, including Problem Details.
+- Distributed tracing with OpenTelemetry: the services and the browser (fetch instrumentation) send spans over OTLP to the **OpenTelemetry Collector**, which forwards them to Jaeger locally (in memory, at most 10,000 traces, 100% sampling) and to X-Ray on AWS. One request from the browser is one trace ([ADR 0010](adr/0010-tracing-through-collector.md)).
 - Metrics with Micrometer: latency per provider, error rate, cache hit ratio, remaining quota, bookings by status.
-- Structured JSON logs.
+- Structured JSON logs (ECS format), each line with the correlation ID; no passenger names, emails, birth dates or card numbers in logs, traces or events.
 
 ## Decisions
 

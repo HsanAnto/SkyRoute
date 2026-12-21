@@ -1,0 +1,58 @@
+{
+  "provider": "IGNAV",
+  "realCall": false,
+  "offers": [
+    {
+      "providerOfferId": "stub_ign-001",
+      "price": { "amount": "1000.00", "currency": "USD" },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/ignav/booking/ign-001",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "MAD",
+          "durationMinutes": 645,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "IB",
+              "carrierName": "Iberia",
+              "flightNumber": "IB6586",
+              "origin": "BOG",
+              "destination": "MAD",
+              "departure": "2027-01-20T15:35",
+              "arrival": "2027-01-21T08:20",
+              "aircraft": "A350"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "providerOfferId": "stub_ign-002",
+      "price": { "amount": "1150.50", "currency": "USD" },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/ignav/booking/ign-002",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "MAD",
+          "durationMinutes": 650,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "AV",
+              "carrierName": "Avianca",
+              "flightNumber": "AV26",
+              "origin": "BOG",
+              "destination": "MAD",
+              "departure": "2027-01-20T19:05",
+              "arrival": "2027-01-21T11:55",
+              "aircraft": "B787"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

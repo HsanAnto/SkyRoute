@@ -8,7 +8,18 @@ SkyRoute queries several flight providers in parallel (real and simulated), norm
 
 ## Status
 
-**Phase 0 - Definition.** The repository currently contains documentation only. Code is added phase by phase (see the [Backlog](docs/07-backlog.md)).
+**Phase 0 - Foundation and walking skeleton.** The Angular frontend, `api-gateway`, a stub `search-service` and a stub `provider-ignav` (backed by WireMock) run end to end on Docker Compose, with one trace per request in Jaeger. Code is added phase by phase (see the [Backlog](docs/07-backlog.md)); the MVP is phases 0 to 3.
+
+## Running locally
+
+Requirements: Docker Desktop with about 8 GB of memory for containers, and Bash (Git Bash on Windows).
+
+```
+cd infra/docker-compose
+docker compose --profile apps --profile observability up -d --build
+```
+
+Open http://localhost:4200 for the app and http://localhost:16686 for Jaeger. `bash scripts/verify.sh` (from the repository root) builds, starts and checks the whole stack end to end. Settings, ports and profiles are described in [infra/docker-compose/README.md](infra/docker-compose/README.md).
 
 ## Documentation
 
@@ -30,10 +41,10 @@ SkyRoute queries several flight providers in parallel (real and simulated), norm
 - **Backend:** Java 25 (LTS), Spring Boot 4, Spring Cloud Gateway, Resilience4j, Spring Data JPA, Flyway
 - **Frontend:** Angular (latest stable), Angular Material
 - **Data:** PostgreSQL (one database per service), Redis
-- **Messaging:** Amazon SNS and SQS (LocalStack locally)
+- **Messaging:** Amazon SNS and SQS (LocalStack locally, from phase 3)
 - **Security:** OAuth 2.0 / OpenID Connect with Keycloak (local) and Amazon Cognito (AWS)
-- **Observability:** Micrometer, OpenTelemetry, Prometheus, Grafana and Jaeger (local); CloudWatch and X-Ray (AWS)
-- **Testing:** JUnit 5, Mockito, Testcontainers, WireMock, Playwright
+- **Observability:** Micrometer, OpenTelemetry (with an OpenTelemetry Collector), Prometheus, Grafana and Jaeger (local); CloudWatch and X-Ray (AWS)
+- **Testing:** JUnit 5, Mockito, AssertJ, ArchUnit, Testcontainers, WireMock, Vitest, Playwright, k6
 - **Infrastructure:** Docker Compose (local), Terraform, AWS ECS Fargate, RDS, ElastiCache, S3 and CloudFront
 - **CI/CD:** GitHub Actions
 
@@ -64,6 +75,10 @@ flowchart LR
 ```
 
 See [Architecture](docs/02-architecture.md) for the full design.
+
+## License
+
+[MIT](LICENSE)
 
 ## Author
 

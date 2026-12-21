@@ -2,25 +2,33 @@
 
 ## Local environment
 
-Everything runs with Docker Compose (in `infra/docker-compose/`):
+Everything runs with Docker Compose (in `infra/docker-compose/`), split into profiles so the stack fits on a 16 GB machine:
 
 ```
-docker compose up -d                 # infrastructure (databases, Redis, Keycloak, LocalStack, observability)
-docker compose --profile apps up -d  # plus every microservice
+docker compose up -d                                         # core: PostgreSQL, Redis, Keycloak, Mailpit
+docker compose --profile apps up -d                          # plus the services and the frontend
+docker compose --profile apps --profile observability up -d  # plus the Collector, Jaeger, Prometheus and Grafana
 ```
+
+- Every image is pinned, every container has a memory limit (the sum stays under 8 GB; 4,736 MB in phase 0), and every published port is bound to `127.0.0.1`.
+- Only the frontend (4200), the gateway (8080), PostgreSQL (5432) and the developer tools are published on the host. The gateway and PostgreSQL host ports are configurable with `GATEWAY_PORT` and `POSTGRES_PORT` (in the shell or in `infra/docker-compose/.env`), for machines where another program already uses them; inside the Compose network the services keep using `api-gateway:8080` and `postgres:5432`. The frontend's API address and the scripts follow `GATEWAY_PORT`.
+- Each service has a Docker health check and starts only when the service it calls is healthy.
+- `scripts/verify.sh` checks the whole local stack end to end: memory limits, start-up times (core within 180 s, the rest within 5 minutes), a search through the gateway, its trace in Jaeger, and the failure path with the adapter stopped. `scripts/measure-search.sh` measures the search latency.
+- LocalStack joins in phase 3, when the booking events need SNS. Current LocalStack releases need an auth token: create a free LocalStack account and set `LOCALSTACK_AUTH_TOKEN` in your shell (never in a file); CI reads it from a repository secret.
 
 | Local component | AWS equivalent |
 | --- | --- |
 | PostgreSQL (container) | Amazon RDS for PostgreSQL |
 | Redis (container) | Amazon ElastiCache (Redis/Valkey) |
-| LocalStack (SNS, SQS, Secrets Manager) | SNS, SQS, Secrets Manager |
+| LocalStack (SNS, SQS, Secrets Manager), from phase 3 | SNS, SQS, Secrets Manager |
 | Keycloak | Amazon Cognito |
 | Mailpit | Amazon SES |
+| OpenTelemetry Collector | AWS Distro for OpenTelemetry (ADOT) Collector |
 | Prometheus, Grafana and Jaeger | CloudWatch and X-Ray |
 | `docker compose` | ECS Fargate and an Application Load Balancer |
-| `ng serve` | S3 and CloudFront |
+| `frontend` container (nginx serving the build) | S3 and CloudFront |
 
-Provider API keys live in a local `.env` file (excluded by `.gitignore`); the repository only contains `.env.example`.
+Local settings live in `infra/docker-compose/.env` (excluded by `.gitignore`); the repository only contains `.env.example`, with local-only defaults. Provider API keys and tokens are set in the shell environment, never in a committed file.
 
 ## AWS
 
@@ -57,9 +65,16 @@ A personal project does not need to run around the clock.
 
 | Workflow | Trigger | Steps |
 | --- | --- | --- |
-| `ci-<service>.yml` | Pull requests and pushes that touch `services/<service>/**` | Build, tests, coverage, static analysis, secret scanning |
-| `ci-frontend.yml` | Changes under `frontend/**` | Lint, tests, build |
-| `e2e.yml` | Pull requests to `main` | Starts the stack with Compose and runs Playwright |
-| `deploy.yml` | `v*` tags or manual dispatch | Images to ECR, `terraform apply`, deployment to ECS and S3 |
+| `ci-<service>.yml` | Every pull request and push to `main`; the work runs only when the service's folder, its contracts or the workflow changed | Spotless check, build, unit, architecture and integration tests, JaCoCo coverage floors, image build and Trivy scan (critical findings with a fix fail) |
+| `ci-frontend.yml` | Same, for `frontend/**` | Lint, tests with coverage, axe accessibility check, build |
+| `secret-scan.yml` | Every pull request and push to `main` | `gitleaks` across the whole repository |
+| `sonar.yml` | Every pull request and push to `main` | Runs the tests of every service and the frontend, then one SonarCloud analysis of the whole repository with all JaCoCo and frontend coverage reports. `.claude/`, `aidlc/` and `docs/` are excluded (framework files, workflow records and documentation, not project code) |
+| `e2e.yml` | Pull requests to `main` | Starts the stack with Compose and runs `scripts/verify.sh`; Playwright joins in phase 1 |
+| `image-scan.yml` | Weekly, or manual | Trivy report on the pinned third-party images of the Compose stack (report only) |
+| `deploy.yml` | `v*` tags or manual dispatch (phase 5) | Images to ECR, `terraform apply`, deployment to ECS and S3 |
 
-AWS credentials in GitHub Actions use **OIDC** (no long-lived access keys).
+- Each workflow reports its result check on every pull request, also when its path filter skips the work, so the checks can be required on `main`. Required checks: `gateway-result`, `search-result`, `ignav-result`, `frontend-result`, `e2e-result`, `secret-scan` and `sonarcloud`; a new service adds its own `<service>-result`.
+- The SonarCloud analysis waits for the quality gate: a failed gate fails the `sonarcloud` check and blocks the merge.
+- Dependabot proposes updates for Maven, npm, Docker images and GitHub Actions.
+- SonarCloud uses one project for the repository, with Automatic Analysis disabled; the analysis needs the `SONAR_TOKEN` secret and the `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION` repository variables, and is skipped with a notice without them. Settings are in `sonar-project.properties`.
+- AWS credentials in GitHub Actions use **OIDC** (no long-lived access keys).

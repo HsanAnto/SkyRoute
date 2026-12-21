@@ -12,30 +12,36 @@ sequenceDiagram
   participant P as Providers (4, in parallel)
 
   FE->>GW: POST /api/v1/searches
-  GW->>SS: forward with X-Correlation-Id
+  GW->>SS: forward with X-Correlation-Id (lowercase UUID)
   par for each active provider
     SS->>R: cached result?
     alt cache hit
       R-->>SS: offers
     else cache miss and quota available
-      SS->>P: POST /internal/v1/offers/search (3 s timeout)
-      P-->>SS: offers (common model)
-      SS->>R: store with TTL and increment quota
+      SS->>P: POST /internal/v1/offers/search (3 s budget)
+      P-->>SS: offers (common model), real or WireMock
+      SS->>R: store with TTL; count the call if it was real
     else circuit open or quota exhausted
-      SS-->>SS: mark as SKIPPED
+      SS-->>SS: mark as CIRCUIT_OPEN or SKIPPED_QUOTA
     end
   end
-  SS->>SS: normalize, de-duplicate by fingerprint, rank, tag
-  SS-->>GW: COMPLETE or PARTIAL result
+  SS->>SS: convert currency, normalize, de-duplicate by fingerprint, rank, tag
+  SS-->>GW: COMPLETE or PARTIAL result (503 when no provider answered)
   GW-->>FE: 200 OK
 ```
 
+Text fallback: the gateway forwards the search with the correlation ID; `search-service` asks every active provider at the same time, each from the cache when it can, otherwise with a call that counts against its quota when it is real; skipped providers are marked; the results are converted, merged, ranked and tagged, and returned as `COMPLETE` or `PARTIAL`.
+
 Notes:
 
-- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`; total latency is bounded by the slowest provider within its timeout.
+- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search has a 4 s deadline; each provider has a 3 s budget, and its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout.
+- When at least one provider answers, its offers are returned even if others failed. When none answers, the answer is `503 /problems/no-provider-available`; when all were skipped for quota it is `200` `PARTIAL` with no offers.
+- In phase 0 the same path runs with stubs: `search-service` calls only `provider-ignav`, which answers from WireMock.
 - Phase 4 (optional): stream results progressively with Server-Sent Events, so the frontend renders each provider as it responds.
 
 ## Booking on SkyRoute Air (orchestrated saga)
+
+The MVP flow (phase 3). `booking-service` calls `payment-service` directly and decides from its answer; payment events and email notifications start in phase 4.
 
 ```mermaid
 sequenceDiagram
@@ -44,57 +50,75 @@ sequenceDiagram
   participant BS as booking-service
   participant SA as skyroute-air
   participant PS as payment-service
-  participant BUS as SNS/SQS
-  participant NS as notification-service
+  participant BUS as SNS topic
 
   FE->>BS: POST /bookings (Idempotency-Key)
   BS->>BS: create booking (CREATED)
-  BS->>SA: POST /internal/v1/holds (seat 14A)
-  alt seat available
-    SA-->>BS: holdId, expires in 10 min
-    BS->>BS: SEAT_HELD
-    BS-->>FE: 201 SEAT_HELD
-  else seat taken
-    SA-->>BS: 409
+  BS->>SA: POST /internal/v1/holds (every seat, key = booking ID)
+  alt all seats available
+    SA-->>BS: holdId, total in USD
+    BS->>BS: SEAT_HELD, convert total, outbox booking.seat-held
+    BS-->>FE: 201 SEAT_HELD (priceChanged when the fare moved)
+  else any seat taken
+    SA-->>BS: 409 with the seats
     BS->>BS: FAILED
     BS-->>FE: 409 seat-unavailable
   end
 
   FE->>BS: POST /bookings/{id}/payment (Idempotency-Key)
-  BS->>PS: charge (simulated)
+  BS->>BS: PAYMENT_PENDING
+  BS->>PS: POST /internal/v1/payments (3 s, 1 retry with the same key)
   alt payment approved
-    PS-->>BUS: payment.succeeded
-    BS->>SA: POST /holds/{holdId}/confirm
-    SA-->>BS: PNR
-    BS->>BS: CONFIRMED
-    BS-->>BUS: booking.confirmed (outbox)
-    BUS-->>NS: send confirmation email
-  else payment declined
-    PS-->>BUS: payment.failed
+    PS-->>BS: approved
+    BS->>SA: POST /holds/{holdId}/confirm (up to 2 retries)
+    alt ticketed
+      SA-->>BS: PNR
+      BS->>BS: CONFIRMED, outbox booking.confirmed
+    else ticketing failed
+      BS->>PS: refund
+      BS->>SA: DELETE /holds/{holdId} (compensation)
+      BS->>BS: FAILED (TICKETING_FAILED)
+    end
+  else declined, fewer than 3 times
+    PS-->>BS: declined
+    BS->>BS: back to SEAT_HELD, hold still running, no event
+  else declined the third time
+    PS-->>BS: declined
     BS->>SA: DELETE /holds/{holdId} (compensation)
-    BS->>BS: CANCELLED (reason: PAYMENT_FAILED)
-    BS-->>BUS: booking.cancelled
+    BS->>BS: CANCELLED (PAYMENT_FAILED), outbox booking.cancelled
+  else timeout
+    BS->>BS: stays PAYMENT_PENDING; retry with the same key
   end
+  BS-->>BUS: outbox publisher sends the events
 ```
+
+Text fallback: the booking is created and all its seats are held together, or it fails with a conflict. Paying moves it to `PAYMENT_PENDING`. An approved payment is ticketed (with up to two retries) and confirmed, or refunded and failed when ticketing keeps failing. A declined payment returns the booking to `SEAT_HELD` until the third decline, which cancels it and releases the seats. A timeout keeps it pending, and a retry with the same key never charges twice.
+
+Ticketing retries wait 1 s and then 2 s, each call with a 2 s timeout (about 9 s in the worst case), and stop when the seat hold runs out; a lapsed hold counts as a ticketing failure. When the price changed at hold time, the traveler confirms it (`POST /bookings/{id}/price-confirmation`) before paying. Cancelling while a payment is in progress answers `409 /problems/payment-in-progress`.
 
 ## Booking states
 
 ```mermaid
 stateDiagram-v2
   [*] --> CREATED
-  CREATED --> SEAT_HELD: seat held
-  CREATED --> FAILED: seat unavailable or provider error
+  CREATED --> SEAT_HELD: seats held
+  CREATED --> FAILED: seats unavailable or provider error
   SEAT_HELD --> PAYMENT_PENDING: payment started
   SEAT_HELD --> EXPIRED: 10 min without payment
   SEAT_HELD --> CANCELLED: cancelled by user
   PAYMENT_PENDING --> CONFIRMED: payment approved and ticketed
-  PAYMENT_PENDING --> CANCELLED: payment declined (seat released)
-  CONFIRMED --> CANCELLED: cancelled by user (seat released)
+  PAYMENT_PENDING --> SEAT_HELD: payment declined (fewer than 3 declines)
+  PAYMENT_PENDING --> CANCELLED: third decline (PAYMENT_FAILED)
+  PAYMENT_PENDING --> FAILED: ticketing failed (payment refunded)
+  PAYMENT_PENDING --> EXPIRED: no approval within the 30 s grace
+  CONFIRMED --> CANCELLED: cancelled by user (seats released, payment refunded)
   CONFIRMED --> [*]
   CANCELLED --> [*]
   EXPIRED --> [*]
   FAILED --> [*]
 ```
+
+Text fallback: `CREATED` becomes `SEAT_HELD` or `FAILED`; `SEAT_HELD` becomes `PAYMENT_PENDING`, `EXPIRED` or `CANCELLED`; `PAYMENT_PENDING` becomes `CONFIRMED`, returns to `SEAT_HELD` after a decline, or ends `CANCELLED` (third decline), `FAILED` (ticketing failed) or `EXPIRED` (grace passed); a `CONFIRMED` booking can be cancelled. The saga releases the seats whenever a booking ends without confirmation, and no step is applied twice when retried.
 
 ## Seat concurrency
 
@@ -102,23 +126,25 @@ Problem: two users select seat 14A on the same flight at the same time.
 
 Solution in `skyroute-air`:
 
-1. Table `seat_inventory (flight_id, seat_number, status, hold_id, hold_expires_at, version)` with a unique key on `(flight_id, seat_number)`.
-2. A hold is a single conditional update: `UPDATE ... SET status='HELD', hold_id=?, hold_expires_at=now()+10min WHERE flight_id=? AND seat_number=? AND (status='AVAILABLE' OR (status='HELD' AND hold_expires_at < now()))`.
-3. If 0 rows are updated, the seat is not available and the service returns `409`. The database guarantees that only one update wins.
-4. A scheduled job releases expired holds, and `booking-service` marks the related bookings as `EXPIRED`.
+1. Table `seat_inventory (flight_id, seat_number, status, hold_id, held_until, version)` with a unique key on `(flight_id, seat_number)`.
+2. Each seat is taken with a single conditional update: `UPDATE ... SET status='HELD', hold_id=?, held_until=now()+10min30s WHERE flight_id=? AND seat_number=? AND (status='AVAILABLE' OR (status='HELD' AND held_until < now()))`.
+3. If 0 rows are updated, the seat is not available. All seats of one booking (every seated passenger on every flight) are held in one database transaction: if any seat fails, none is held and the service returns `409` naming the unavailable seats. The database guarantees that only one update wins each seat.
+4. Expiry is split between two services ([ADR 0008](adr/0008-hold-expiry-split.md)). The booking's hold lasts 10 minutes and `booking-service` runs the expiry job: a booking with no payment in progress becomes `EXPIRED` at 10 minutes and its seats are released at once; a booking in `PAYMENT_PENDING` gets up to 30 s more. In `skyroute-air` each seat stays held until `held_until` (10 min 30 s), so nobody can take a seat while its payment finishes, and a seat whose `held_until` has passed can be held again even if no job has run. Both services use server UTC time, and `skyroute-air` is the authority on seat state.
 5. Mandatory test: a Testcontainers integration test that runs 50 threads against the same seat and asserts that exactly one succeeds.
 
 ## Idempotency
 
-- `POST /bookings` and `POST /bookings/{id}/payment` require an `Idempotency-Key` header.
+- `POST /bookings` and `POST /bookings/{id}/payment` require an `Idempotency-Key` header; a missing key answers `400`.
 - The service stores `(key, request hash, response)` for 24 hours: the same key returns the same response; the same key with a different body returns `422`.
-- This makes retries safe from the frontend and between services.
+- Each service keeps its own idempotency records in its own database: `booking-service` for bookings, `payment-service` for payments. Calls from `booking-service` to `skyroute-air` use the booking ID as the key.
+- This makes retries safe from the frontend and between services. The Pay button is disabled while a payment runs, and pressing it twice or reloading never pays twice.
 
 ## Reliable event publishing (transactional outbox)
 
-1. In the same transaction that changes the booking state, the event is inserted into an `outbox` table.
-2. A publisher reads the `outbox` table every second, publishes to SNS and marks the event as sent.
+1. In the same transaction that changes the booking state to `SEAT_HELD`, `CONFIRMED`, `CANCELLED` or `EXPIRED`, the event is inserted into an `outbox` table in the `booking` database.
+2. A publisher reads the `outbox` table every second, publishes to the SNS topic `skyroute-booking-events` and marks the event as sent, within 5 seconds of the change; a failed publish is retried and never lost.
 3. A confirmed booking can never exist without its event, and no event is published for a booking that was not saved.
+4. Events carry no passenger names, emails or birth dates.
 
 ## Simulated payments
 
@@ -127,5 +153,9 @@ Solution in `skyroute-air`:
 | `4242 4242 4242 4242` | Approved |
 | `4000 0000 0000 0002` | Declined (insufficient funds) |
 | `4000 0000 0000 9995` | Timeout (retry testing) |
+| Any other number | Declined ("not a test card") |
 
-`payment-service` never stores full card numbers: only the last four digits and the card brand.
+- A declined payment returns the booking to `SEAT_HELD` with the hold still running and the message "The test card was declined. Try another test card."; the third decline cancels the booking and releases the seats.
+- A timeout does not count as a decline; retrying with the same `Idempotency-Key` never charges twice.
+- Cancelling a confirmed booking marks its simulated payment as refunded ("Cancelled, refunded (simulated)").
+- `payment-service` never stores full card numbers: only the last four digits and the card brand. The full number and the CVC never reach logs, traces or storage.

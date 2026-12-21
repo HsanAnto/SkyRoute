@@ -1,0 +1,16 @@
+# Local profile: running on the developer machine or in the Compose stack. Every value can be overridden
+# with the environment variable named in the service README.
+skyroute:
+  ignav:
+    base-url: ${IGNAV_BASE_URL:http://localhost:8099}
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      sampler: always-on
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}

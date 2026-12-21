@@ -1,0 +1,76 @@
+# api-gateway: settings shared by every profile. Profile files: application-local.yml,
+# application-test.yml, application-aws.yml (phase 5 placeholder).
+spring:
+  application:
+    name: api-gateway
+  profiles:
+    default: local
+  main:
+    banner-mode: off
+  reactor:
+    # Restores the correlation ID from the Reactor context into the logging context (MDC) on every operator.
+    context-propagation: auto
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            # Total-time budget gateway -> search-service is 4 s; the connect timeout (1 s) sits inside it.
+            connect-timeout: 1000
+            response-timeout: 4s
+            pool:
+              max-connections: 10
+          default-filters:
+            # C8: X-User-Id is set only by the gateway (from the JWT, phase 3); a browser value never passes.
+            - RemoveRequestHeader=X-User-Id
+          routes:
+            - id: search-service
+              uri: ${skyroute.gateway.search-service-url}
+              predicates:
+                - Path=/api/v1/**
+              metadata:
+                response-timeout: 4000
+                connect-timeout: 1000
+          # No route matches /internal/**: C2 endpoints are unreachable through the gateway.
+
+server:
+  port: 8080
+  shutdown: graceful
+
+skyroute:
+  gateway:
+    search-service-url: ${SEARCH_SERVICE_URL:}
+    cors:
+      allowed-origin: ${FRONTEND_ORIGIN:}
+      max-age: 10m
+
+management:
+  server:
+    port: 9080
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        spring.cloud.gateway.requests: true
+  opentelemetry:
+    tracing:
+      export:
+        timeout: 2s
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:}
+          timeout: 2s
+          connect-timeout: 1s
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO

@@ -1,0 +1,3 @@
+# AWS profile: placeholder. Filled in phase 5 (Terraform and ECS Fargate, docs/08-infrastructure.md).
+# Until then every required value must come from the environment, so a start with this profile and no
+# values stops at start-up naming the missing property.

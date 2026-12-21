@@ -1,0 +1,303 @@
+# SkyRoute local stack (phase 0, walking skeleton).
+#
+#   docker compose up -d                                              core: PostgreSQL, Redis, Keycloak, Mailpit
+#   docker compose --profile apps up -d                               core + WireMock Ignav stand-in, services, frontend
+#   docker compose --profile apps --profile observability up -d       everything
+#
+# Every image is pinned, every container has a memory limit (sum 4,736 MB, checked under 8,192 MB by
+# scripts/verify.sh), and every published port is bound to 127.0.0.1. Values come from .env when present
+# (copy .env.example); the defaults below are local-only.
+
+name: skyroute
+
+x-java-healthcheck: &java-healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 60s
+
+services:
+  # ---------------------------------------------------------------- core (no profile: always started)
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: skyroute
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skyroute-local}
+      POSTGRES_DB: skyroute
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      # Host port from POSTGRES_PORT (default 5432), for local tools only; services on the network use postgres:5432.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "skyroute", "-d", "skyroute"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [skyroute]
+
+  redis:
+    image: redis:8.8.6-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    mem_limit: 128m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [skyroute]
+
+  keycloak:
+    image: keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin-local}
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=65"
+    volumes:
+      - ../keycloak/skyroute-realm.json:/opt/keycloak/data/import/skyroute-realm.json:ro
+    ports:
+      - "127.0.0.1:8180:8080"
+    mem_limit: 768m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3 && grep -q "\"status\": *\"UP\"" <&3'
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+    networks: [skyroute]
+
+  # LocalStack (SNS, SQS) is not part of phase 0: current releases need a LocalStack account auth token, and nothing
+  # uses SNS or SQS before phase 3. It comes back in phase 3 with LOCALSTACK_AUTH_TOKEN read from the shell
+  # environment locally and from a repository secret in CI (owner decision, 2026-12-21).
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 64m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [skyroute]
+
+  # ---------------------------------------------------------------- apps
+  ignav-wiremock:
+    image: wiremock/wiremock:3.13.3
+    profiles: [apps]
+    command: ["--port", "8080", "--disable-banner"]
+    volumes:
+      - ./wiremock/ignav/mappings:/home/wiremock/mappings:ro
+      - ./wiremock/ignav/__files:/home/wiremock/__files:ro
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /__admin/health HTTP/1.0\r\n\r\n" >&3 && grep -q "healthy" <&3'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [skyroute]
+
+  provider-ignav:
+    build: ../../providers/provider-ignav
+    image: skyroute/provider-ignav:local
+    profiles: [apps]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      IGNAV_BASE_URL: http://ignav-wiremock:8080
+      IGNAV_REAL_API: "false"
+      OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      ignav-wiremock:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      <<: *java-healthcheck
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9091 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
+    networks: [skyroute]
+
+  search-service:
+    build: ../../services/search-service
+    image: skyroute/search-service:local
+    profiles: [apps]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      PROVIDER_IGNAV_URL: http://provider-ignav:8091
+      OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      provider-ignav:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      <<: *java-healthcheck
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9081 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
+    networks: [skyroute]
+
+  api-gateway:
+    build: ../../services/api-gateway
+    image: skyroute/api-gateway:local
+    profiles: [apps]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SEARCH_SERVICE_URL: http://search-service:8081
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
+      OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      search-service:
+        condition: service_healthy
+    ports:
+      # Host port from GATEWAY_PORT (default 8080); inside the network the gateway listens on 8080.
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      <<: *java-healthcheck
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9080 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
+    networks: [skyroute]
+
+  frontend:
+    build: ../../frontend
+    image: skyroute/frontend:local
+    profiles: [apps]
+    environment:
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:${GATEWAY_PORT:-8080}}
+      OTLP_TRACES_URL: ${OTLP_TRACES_URL:-http://localhost:4318/v1/traces}
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:8080"
+    mem_limit: 64m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    networks: [skyroute]
+
+  # ---------------------------------------------------------------- observability
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes:
+      - ./jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "127.0.0.1:16686:16686"
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:16686/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [skyroute]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [observability]
+    command: ["--config", "/etc/otelcol/config.yaml"]
+    environment:
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+    # The image has no shell or HTTP client, so Docker cannot probe it; scripts/verify.sh checks its health
+    # extension (port 13133) from the Prometheus container.
+    networks: [skyroute]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [skyroute]
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin-local}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [skyroute]
+
+networks:
+  skyroute:
+    name: skyroute
+
+volumes:
+  postgres-data:
