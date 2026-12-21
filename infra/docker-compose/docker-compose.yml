@@ -19,7 +19,7 @@ x-java-healthcheck: &java-healthcheck
 services:
   # ---------------------------------------------------------------- core (no profile: always started)
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_USER: skyroute
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skyroute-local}
