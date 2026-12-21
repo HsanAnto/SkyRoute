@@ -1,37 +1,46 @@
+# Version updates: one grouped pull request per ecosystem, checked monthly.
+#
+# Major versions are ignored: moves such as Java 26, PostgreSQL 19 or TypeScript 7 are made by hand, with an ADR.
+#
+# Security updates are not limited by this file. The schedule, open-pull-requests-limit and groups without
+# "applies-to: security-updates" only cover version updates, and Dependabot skips "update-types" ignores when it
+# builds a security update. Do not add "versions" or a bare "dependency-name" to an ignore rule without checking
+# this again: those do block security updates.
+#
+# Dependabot has no security updates for Docker and Docker Compose images. Trivy covers those: on every image build in
+# CI, and weekly for the Compose images (image-scan.yml).
 version: 2
 updates:
   - package-ecosystem: maven
-    directory: /services/api-gateway
+    directories:
+      - /services/api-gateway
+      - /services/search-service
+      - /providers/provider-ignav
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
     commit-message:
-      prefix: "chore(gateway)"
-
-  - package-ecosystem: maven
-    directory: /services/search-service
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "chore(search)"
-
-  - package-ecosystem: maven
-    directory: /providers/provider-ignav
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "chore(ignav)"
+      prefix: "chore(maven)"
+    groups:
+      maven:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(frontend)"
     groups:
-      angular:
-        patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint"]
-      opentelemetry:
-        patterns: ["@opentelemetry/*"]
+      npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories:
@@ -40,20 +49,44 @@ updates:
       - /providers/provider-ignav
       - /frontend
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(docker)"
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # nginx stays on its stable line (even minor, 1.30.x): 1.31.x is mainline. Patches still arrive.
+      - dependency-name: nginx
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: docker-compose
     directory: /infra/docker-compose
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(infra)"
+    groups:
+      docker-compose:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

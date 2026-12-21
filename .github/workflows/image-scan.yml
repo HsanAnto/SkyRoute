@@ -1,7 +1,9 @@
 name: image-scan
 
-# Weekly Trivy report on the pinned third-party images of the Compose stack. Reports only: it never blocks a pull
-# request and is not a required check. A critical finding is fixed by bumping the pinned tag (Dependabot proposes it).
+# Weekly Trivy report on the pinned third-party images of the Compose stack. The list is read from
+# infra/docker-compose/docker-compose.yml, so a bumped or added image is scanned without editing this file. Reports
+# only: it never blocks a pull request and is not a required check. A critical finding is fixed by bumping the pinned
+# tag (Dependabot proposes minor and patch updates; a major version needs an ADR).
 on:
   schedule:
     - cron: '0 6 * * 1'
@@ -11,23 +13,31 @@ permissions:
   contents: read
 
 jobs:
+  images:
+    name: list images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        name: Third-party images of every Compose profile (services without a build)
+        run: |
+          set -euo pipefail
+          images="$(docker compose -f infra/docker-compose/docker-compose.yml --profile '*' config --format json \
+            | jq -ce '[.services[] | select(has("build") | not) | .image] | unique | if length > 0 then . else error("no images found") end')"
+          echo "images=$images" | tee -a "$GITHUB_OUTPUT"
+
   scan:
     name: scan ${{ matrix.image }}
+    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - postgres:18.7-alpine
-          - redis:8.8.6-alpine
-          - keycloak/keycloak:26.8.4
-          - axllent/mailpit:v1.35.1
-          - wiremock/wiremock:3.13.3
-          - otel/opentelemetry-collector-contrib:0.167.0
-          - jaegertracing/jaeger:2.23.0
-          - prom/prometheus:v3.17.0
-          - grafana/grafana:13.3.3
+        image: ${{ fromJSON(needs.images.outputs.images) }}
     steps:
       - name: Trivy
         uses: aquasecurity/trivy-action@v0.36.0
