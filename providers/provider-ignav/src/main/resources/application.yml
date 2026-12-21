@@ -1,0 +1,59 @@
+# provider-ignav (phase 0 stub against the WireMock stand-in): settings shared by every profile.
+# Profile files: application-local.yml, application-test.yml, application-aws.yml (phase 5 placeholder).
+spring:
+  application:
+    name: provider-ignav
+  profiles:
+    default: local
+  main:
+    banner-mode: off
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8091
+  shutdown: graceful
+
+skyroute:
+  ignav:
+    base-url: ${IGNAV_BASE_URL:}
+    search-path: ${IGNAV_SEARCH_PATH:/v1/flights/search}
+    api-key-header: ${IGNAV_API_KEY_HEADER:X-Api-Key}
+    # Never set here: read only from the IGNAV_API_KEY environment variable. Not needed in phase 0.
+    api-key: ${IGNAV_API_KEY:}
+    # true only when base-url points at the real Ignav API (phase 1); the stand-in answers realCall=false.
+    real-api: ${IGNAV_REAL_API:false}
+    # Total time for one call to Ignav, connect included; connect alone gets 1 s.
+    timeout: 2s
+    connect-timeout: 1s
+
+management:
+  server:
+    port: 9091
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  opentelemetry:
+    tracing:
+      export:
+        timeout: 2s
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:}
+          timeout: 2s
+          connect-timeout: 1s
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
