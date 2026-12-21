@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: SkyRoute internal provider contract
+  version: 1.0.0
+  description: >-
+    C2. Implemented by every provider adapter and by SkyRoute Air (ADR 0002); defined by
+    search-service (U2). Not routed by the gateway: reachable only on the Compose network.
+    Every request carries X-Correlation-Id from the caller and every answer echoes it (C8).
+    A timeout is decided by the caller, not reported by the adapter.
+servers:
+  - url: /internal/v1
+paths:
+  /offers/search:
+    post:
+      summary: Search this provider (called by SearchService with a 3 s budget)
+      operationId: searchOffers
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderSearchRequest' }
+      responses:
+        '200':
+          description: Offers of this provider
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderSearchResult' }
+        '400':
+          description: Problem Details, request not supported by this provider
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: Problem Details, /problems/provider-error
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /offers/{providerOfferId}:
+    get:
+      summary: Re-check price and availability (C1 GET /offers)
+      operationId: recheckOffer
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: providerOfferId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: adults
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: children
+          in: query
+          schema: { type: integer }
+        - name: infants
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The offer with a fresh price
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderOffer' }
+        '410':
+          description: Problem Details, /problems/offer-unavailable
+  /holds:
+    post:
+      summary: Hold every seat of a booking, all or nothing (DIRECT only; FR10.3, ADR-003)
+      operationId: createHold
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: the booking ID
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HoldRequest' }
+      responses:
+        '201':
+          description: Seats held
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+        '200':
+          description: repeat of the same key, same Hold
+        '409':
+          description: Problem Details /problems/seat-unavailable with seats[]
+        '410':
+          description: Problem Details /problems/offer-unavailable
+  /holds/{holdRef}:
+    delete:
+      summary: Release the hold (compensation). Idempotent; releasing a released or expired hold answers 204
+      operationId: releaseHold
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: holdRef
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: released
+  /holds/{holdRef}/confirm:
+    post:
+      summary: Ticket the held seats and issue a PNR (FR11.4). Idempotent by holdRef
+      operationId: confirmHold
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: holdRef
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Ticket issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        '409':
+          description: Problem Details /problems/hold-expired when heldUntil has passed
+        '502':
+          description: Problem Details /problems/provider-error
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: The lowercase UUID the gateway kept, forwarded unchanged by the caller (C8)
+      schema: { type: string }
+  headers:
+    CorrelationId:
+      description: The correlation ID of the request, echoed unchanged (C8)
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  schemas:
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: string }
+        currency: { type: string }
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details, same shape as the C1 Problem
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        correlationId: { type: string }
+    ProviderSearchRequest:
+      type: object
+      required: [origin, destination, departureDate, passengers, cabin]
+      properties:
+        origin: { type: string }
+        destination: { type: string }
+        departureDate: { type: string, format: date }
+        returnDate: { type: string, format: date }
+        passengers:
+          type: object
+          properties:
+            adults: { type: integer }
+            children: { type: integer }
+            infants: { type: integer }
+        cabin: { type: string }
+        preferredCurrency: { type: string, description: a hint; the provider may answer in its own currency }
+    ProviderOffer:
+      type: object
+      required: [providerOfferId, price, bookingType, slices]
+      properties:
+        providerOfferId: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        bookingType: { type: string, enum: [REDIRECT, DIRECT] }
+        bookingLink: { type: string, format: uri }
+        slices: { type: array, description: same Slice shape as C1 }
+        baggage: { type: object }
+    ProviderSearchResult:
+      type: object
+      required: [provider, realCall, offers]
+      properties:
+        provider: { type: string, enum: [IGNAV, SERPAPI, SKYROUTE_AIR] }
+        realCall: { type: boolean, description: 'true only for a real call to the external API; SearchService counts quota from it (ADR-002)' }
+        offers:
+          type: array
+          items: { $ref: '#/components/schemas/ProviderOffer' }
+    HoldRequest:
+      type: object
+      required: [providerOfferId, seats, passengers]
+      properties:
+        providerOfferId: { type: string }
+        seats:
+          type: array
+          minItems: 1
+          description: one entry per seated passenger per flight
+          items:
+            type: object
+            required: [flightId, seat]
+            properties:
+              flightId: { type: string }
+              seat: { type: string, pattern: '^[0-9]{1,2}[A-K]$' }
+        passengers:
+          type: object
+          description: counts only; no names reach the airline before ticketing
+          properties:
+            adults: { type: integer }
+            children: { type: integer }
+            infants: { type: integer }
+    Hold:
+      type: object
+      required: [holdRef, heldUntil, price]
+      properties:
+        holdRef: { type: string, description: equals the booking ID (ADR-006) }
+        heldUntil: { type: string, format: date-time, description: hold time plus 10 min 30 s (ADR-003) }
+        price:
+          type: object
+          required: [fare, seats, total]
+          properties:
+            fare: { $ref: '#/components/schemas/Money' }
+            seats: { $ref: '#/components/schemas/Money' }
+            total: { $ref: '#/components/schemas/Money' }
+    Ticket:
+      type: object
+      required: [pnr, issuedAt]
+      properties:
+        pnr: { type: string, pattern: '^[A-Z0-9]{6}$' }
+        issuedAt: { type: string, format: date-time }
