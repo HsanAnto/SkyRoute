@@ -23,14 +23,14 @@ The MVP is phases 0 to 3 (11.5 weeks). Phases run in order: a phase's production
 
 ## Phase 0 - Foundation
 
-- [ ] F0-1 Monorepo with the layout described in [Conventions](09-conventions.md), license and base configuration.
-- [ ] F0-2 `docker-compose.yml` with PostgreSQL, Redis, Keycloak, Mailpit, Prometheus, Grafana, Jaeger and the OpenTelemetry Collector, in profiles (core, `apps`, `observability`) with a memory limit on every container. LocalStack joins in phase 3 (F3-12).
-- [ ] F0-3 Spring Boot service template (hexagonal layout, Actuator, OpenTelemetry, JSON logs, Testcontainers, ArchUnit, JaCoCo floors, Spotless). Flyway joins with the first service that has a database (`skyroute-air`, F2-1).
-- [ ] F0-4 `api-gateway` with routing, CORS and correlation ID.
-- [ ] F0-5 Angular project with layout, routing, Angular Material and an HTTP client with a correlation interceptor.
-- [ ] F0-6 GitHub Actions: build and tests per service (path filters), `gitleaks`, SonarCloud, Trivy and Dependabot.
+- [x] F0-1 Monorepo with the layout described in [Conventions](09-conventions.md), license and base configuration.
+- [x] F0-2 `docker-compose.yml` with PostgreSQL, Redis, Keycloak, Mailpit, Prometheus, Grafana, Jaeger and the OpenTelemetry Collector, in profiles (core, `apps`, `observability`) with a memory limit on every container. LocalStack joins in phase 3 (F3-12).
+- [x] F0-3 Spring Boot service template (hexagonal layout, Actuator, OpenTelemetry, JSON logs, Testcontainers, ArchUnit, JaCoCo floors, Spotless). Flyway joins with the first service that has a database (`skyroute-air`, F2-1).
+- [x] F0-4 `api-gateway` with routing, CORS and correlation ID.
+- [x] F0-5 Angular project with layout, routing, Angular Material and one HTTP client (`ApiClient`, the only way the frontend calls the gateway) that adds a correlation ID to every call.
+- [x] F0-6 GitHub Actions: build and tests per service (path filters), `gitleaks`, SonarCloud, Trivy and Dependabot.
 - [x] F0-7 AI-assisted development setup: AI-DLC for Claude Code, project rules in `aidlc/spaces/default/memory/project.md` and secret-access guardrails.
-- [ ] F0-8 Walking skeleton: a stub `search-service` and a stub `provider-ignav` backed only by WireMock, so the frontend, `api-gateway`, `search-service` and the adapter run end to end with one trace in Jaeger; checked by `scripts/verify.sh`.
+- [x] F0-8 Walking skeleton: a stub `search-service` and a stub `provider-ignav` backed only by WireMock, so the frontend, `api-gateway`, `search-service` and the adapter run end to end with one trace in Jaeger; checked by `scripts/verify.sh`.
 
 **Phase demo:** `docker compose up` starts the stack; the Angular page reaches the stub search through the gateway; one correlation ID is visible end to end in Jaeger; CI is green on GitHub.
 
