@@ -1,0 +1,19 @@
+# Test profile: automated tests. Downstream services are WireMock servers whose URLs the tests set;
+# stores, when a later Unit adds them, run in Testcontainers (never in-memory substitutes, BR1.7).
+skyroute:
+  gateway:
+    search-service-url: http://localhost:1
+    cors:
+      allowed-origin: http://localhost:4200
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      sampler: always-on
+      export:
+        otlp:
+          # Nothing listens here; the exporter drops spans after its 2 s timeout and never fails a request.
+          endpoint: http://localhost:1/v1/traces
