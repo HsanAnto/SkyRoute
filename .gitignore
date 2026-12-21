@@ -1,0 +1,50 @@
+# --- Java / Maven ---
+target/
+*.class
+*.jar
+*.war
+*.log
+.mvn/wrapper/maven-wrapper.jar
+
+# --- Node / Angular ---
+node_modules/
+dist/
+.angular/
+coverage/
+*.tsbuildinfo
+
+# --- IDEs ---
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.project
+.classpath
+.settings/
+.factorypath
+
+# --- Secrets and local environment (never committed) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- Terraform ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+
+# --- AI tooling: only shared configuration is committed ---
+.claude/settings.local.json
+.claude/*.local.*
+
+# --- Operating system ---
+.DS_Store
+Thumbs.db
+desktop.ini
