@@ -1,0 +1,11 @@
+{
+  "realm": "skyroute",
+  "enabled": true,
+  "displayName": "SkyRoute (local)",
+  "registrationAllowed": false,
+  "clients": [],
+  "roles": {
+    "realm": []
+  },
+  "users": []
+}
