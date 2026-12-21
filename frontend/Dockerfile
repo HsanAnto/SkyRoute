@@ -7,7 +7,7 @@ COPY . .
 RUN npx ng build --configuration production
 
 # Runtime stage: pinned nginx stable, non-root (user nginx, uid 101), listening on 8080.
-FROM nginx:1.30.9-alpine
+FROM nginx:1.31.0-alpine
 COPY docker/nginx.conf /etc/nginx/nginx.conf
 COPY docker/docker-entrypoint.sh /usr/local/bin/skyroute-entrypoint.sh
 COPY --from=build /app/dist/skyroute-frontend/browser /usr/share/nginx/html
