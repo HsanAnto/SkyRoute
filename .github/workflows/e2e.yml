@@ -1,0 +1,91 @@
+name: e2e
+
+# End-to-end check of the walking skeleton on the Compose stack (scripts/verify.sh). Playwright joins in phase 1.
+# No trigger-level path filter: the "changes" job decides whether the work runs, so e2e-result always reports.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPOSE: docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Did a service, the frontend, the stack, the contracts, the scripts or this workflow change?
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PATTERN: '^(services/|providers/|frontend/|infra/|contracts/|scripts/|\.github/workflows/e2e\.yml$)'
+        run: |
+          set -euo pipefail
+          base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          if ! files="$(git diff --name-only "$base" HEAD)"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$PATTERN"; then run=true; else run=false; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: verify walking skeleton
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the service and frontend images
+        run: $COMPOSE build
+      - name: Pull the third-party images (excluded from the start timings)
+        run: $COMPOSE pull --ignore-buildable --quiet
+      - name: scripts/verify.sh
+        env:
+          VERIFY_SKIP_PREPARE: '1'
+        run: bash scripts/verify.sh
+      - name: Collect Compose logs
+        if: always()
+        run: |
+          mkdir -p e2e-logs
+          $COMPOSE ps --all > e2e-logs/compose-ps.txt 2>&1 || true
+          $COMPOSE logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
+      - name: Upload Compose logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compose-logs
+          path: e2e-logs/
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down -v --remove-orphans
+
+  result:
+    name: e2e-result
+    needs: [changes, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every needed job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A needed job ended with: $result"; exit 1 ;;
+            esac
+          done

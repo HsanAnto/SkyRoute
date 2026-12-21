@@ -1,0 +1,110 @@
+name: ci-frontend
+
+# No trigger-level path filter: the "changes" job decides whether the work runs, so the required check
+# (frontend-result) always reports, also on pull requests that do not touch the frontend.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Did the frontend, the contracts or this workflow change?
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PATTERN: '^(frontend/|contracts/|\.github/workflows/ci-frontend\.yml$)'
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          elif [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          else
+            base="$BEFORE_SHA"
+          fi
+          if ! files="$(git diff --name-only "$base" HEAD)"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$PATTERN"; then run=true; else run=false; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: lint, test, build, accessibility, scan
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Formatting (Prettier)
+        run: npm run format:check
+      - name: Tests with coverage (Vitest, Angular Testing Library)
+        run: npm run test:coverage
+      - name: Production build
+        run: npm run build
+      - name: Accessibility of S0 on the built app (axe)
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4200 --bind 127.0.0.1 --directory dist/skyroute-frontend/browser >/dev/null 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:4200/ >/dev/null && break; sleep 0.5; done
+          npx --yes @axe-core/cli@4.14.1 http://127.0.0.1:4200/ --exit \
+            --chromedriver-path "$CHROMEWEBDRIVER/chromedriver"
+      - name: Build image
+        run: docker build -t skyroute/frontend:ci .
+      - name: Trivy (critical findings with a fix fail the build)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: skyroute/frontend:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
+  result:
+    name: frontend-result
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every needed job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A needed job ended with: $result"; exit 1 ;;
+            esac
+          done
