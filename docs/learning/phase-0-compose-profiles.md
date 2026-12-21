@@ -39,4 +39,14 @@ The spike checks, on a throwaway `spike/phase-0-compose-profiles` branch that is
 4. A plain HTTP probe written in bash (`/dev/tcp`) works as a health check in images that ship neither `curl` nor `wget` (the Java services, WireMock, Keycloak), and `wget` exists in the Jaeger, Prometheus and Grafana images.
 5. LocalStack: the first skeleton run (2026-12-21) showed that `localstack/localstack:2026.12.0` exits with code 55 ("License activation failed") without `LOCALSTACK_AUTH_TOKEN`. LocalStack was therefore taken out of the phase 0 stack; it returns in phase 3 with a free account token read from the shell environment locally and a repository secret in CI. No older unmaintained image is pinned instead.
 
-Outcome: pending the owner's run. The spike was not run while the code was generated because the Docker daemon was not available on the build machine. What was checked without a daemon: `docker compose --profile apps --profile observability config` accepts the file and prints every `mem_limit` in bytes (14 containers, 5,504 MB), which point 3 relies on. The owner records the outcome here before the skeleton checkpoint.
+### Outcome (run 2026-12-21)
+
+Run as a throwaway Compose project in a scratch folder inside the repository (deleted afterwards) rather than on a `spike/...` branch, because the phase 0 work was not yet committed. Docker Engine 29.10.2.
+
+1. Holds. With one service without a profile and one under `apps`, a bare `docker compose up -d` started only the service without a profile.
+2. Holds. From an empty project, `docker compose --profile apps up -d` created both services, waited for the service without a profile to report `Healthy`, then started the `apps` service.
+3. Holds. `docker compose config` prints `mem_limit: "33554432"` for `32m`; `verify.sh` sums these with `awk` (4,736 MB for the phase 0 stack after LocalStack was removed).
+4. Holds, with one correction. The Java service images and Keycloak ship `bash` but neither `curl` nor `wget`, and their `/dev/tcp` probes report `healthy`; Jaeger and Prometheus ship `wget` only, Grafana ships `curl` and `wget`. The WireMock image does ship `curl` and `wget`; its `/dev/tcp` probe works there too and was kept for consistency.
+5. Confirmed as described above: LocalStack is out of phase 0.
+
+A further finding from the skeleton runs: `docker compose ps --all` lists containers of every profile, including ones left in `created` state by an earlier failed run, so `verify.sh` now limits each health wait to `docker compose config --services` for the profiles it starts.

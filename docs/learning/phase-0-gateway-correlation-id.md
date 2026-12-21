@@ -34,4 +34,10 @@ The spike checks, on a throwaway `spike/phase-0-gateway-correlation` branch that
 2. A `WebFilter` with the highest precedence runs before the gateway's handler mapping, so its header change is what the route forwards.
 3. The exception raised for a route timeout and for a refused connection, so the error handler can tell them apart.
 
-Outcome: pending the owner's run. The gateway integration test exercises the same three points against WireMock; the owner records the spike outcome here before the skeleton checkpoint.
+### Outcome (run 2026-12-21)
+
+Run against the phase 0 Compose stack, with real containers rather than WireMock.
+
+1. Holds. `POST /api/v1/searches` through the gateway answers `200` with two stub offers.
+2. Holds. A request sent with `X-Correlation-Id: 5D3C2B1A-AAAA-4BBB-8CCC-0123456789AB` was echoed as `5d3c2b1a-aaaa-4bbb-8ccc-0123456789ab`, and the `search-service` and `provider-ignav` spans in Jaeger carry `correlation.id` in lowercase: the filter's change is what the route forwarded.
+3. Holds. With `search-service` paused (`docker pause`), the gateway answered `504 /problems/upstream-timeout` after 4.27 s; with it stopped, `503 /problems/service-unavailable` after 1.23 s. Both answers echoed the correlation ID. The 4.27 s confirms a review finding: the 1 s connect timeout and the 4 s response timeout are applied separately, so the total can pass the 4 s budget slightly. This stays open for the phase 1 gateway work.

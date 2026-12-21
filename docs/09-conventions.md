@@ -5,12 +5,16 @@
 ```
 SkyRoute/
 ├── README.md
+├── LICENSE                    # MIT
+├── sonar-project.properties   # SonarCloud analysis of the whole repository
 ├── docs/                      # this documentation and the ADRs
+│   └── learning/              # one note per new concept, with its spike outcome
 ├── aidlc/                     # AI-DLC rules (memory/) and workflow records (intents/)
 ├── .claude/                   # Claude Code configuration and the AI-DLC engine
 ├── contracts/
 │   ├── openapi/               # one .yaml per API (public and internal)
-│   └── events/                # JSON Schema for each event
+│   ├── events/                # JSON Schema for each event
+│   └── config/                # JSON Schema for shared configuration files (exchange rates)
 ├── frontend/                  # Angular
 ├── services/
 │   ├── api-gateway/
@@ -25,11 +29,15 @@ SkyRoute/
 │   ├── provider-serpapi/
 │   └── provider-duffel/
 ├── infra/
-│   ├── docker-compose/
+│   ├── config/                # shared configuration files mounted into services (exchange rates)
+│   ├── docker-compose/        # Compose stack, with the Collector, Jaeger, Prometheus, Grafana and WireMock configuration
 │   ├── keycloak/              # exported realm
 │   └── terraform/
+├── scripts/                   # verify.sh (end-to-end check of the local stack), measure-search.sh
 └── .github/workflows/
 ```
+
+Folders appear when the phase that needs them starts; the layout above is the target.
 
 ## Service structure (hexagonal)
 
@@ -53,12 +61,14 @@ Dependency rules are enforced with ArchUnit.
 - `main` is the protected default branch. Work happens on `feat/...`, `fix/...`, `docs/...` and `chore/...` branches.
 - Commits follow **Conventional Commits**, scoped by service: `feat(search): add per-provider circuit breaker`.
 - Small pull requests with a description, screenshots for frontend changes and the definition-of-done checklist.
+- Pull requests are squash-merged, so each one lands on `main` as one Conventional Commit and the history stays linear.
 - Semantic versioning with `vX.Y.Z` tags for deployments.
+- Each phase has a learning plan: every new concept gets a note in `docs/learning/` (what it is, why it is used here, how it is implemented, how it is tested), a small spike before the production code that uses it, and its key decisions explained in the pull request.
 
 ## Code style
 
 - English for code, documentation, commits and pull requests.
-- Java: formatted with Spotless (Google Java Format or Palantir Java Format).
+- Java: formatted with Palantir Java Format through Spotless; the Spotless check runs in CI and blocks the pull request.
 - Angular: ESLint and Prettier, standalone components, signals for local state.
 - API errors use RFC 9457 Problem Details.
 - Configuration profiles: `local`, `test`, `aws`.

@@ -30,4 +30,11 @@ The spike checks, on a throwaway `spike/phase-0-opentelemetry` branch that is ne
 3. That Jaeger's query API finds a trace by the `correlation.id` tag.
 4. That the pinned Collector (0.167.0) accepts `infra/docker-compose/otel-collector/config.yaml` (exporter `otlp/jaeger`, extension `health_check`) and the pinned Jaeger (2.23.0) accepts `infra/docker-compose/jaeger/config.yaml` (memory store, `healthcheckv2`); neither file could be loaded without a Docker daemon.
 
-Outcome: pending the owner's run. The spike was not run while the code was generated because the Docker daemon was not available on the build machine. The owner records the outcome here before the skeleton checkpoint.
+### Outcome (run 2026-12-21)
+
+Run against the phase 0 Compose stack.
+
+1. Holds. Spring Boot 4 reads `management.opentelemetry.tracing.export.otlp.endpoint` (with `timeout` and `connect-timeout` beside it) and `management.tracing.sampling.probability`. Every `verify.sh` run found its trace, which matches sampling at 1.0 in the `local` profile.
+2. Holds. An `OPTIONS /v1/traces` preflight from `Origin: http://localhost:4200` gets `204` with `Access-Control-Allow-Origin: http://localhost:4200`; the same preflight from `http://evil.example` gets `204` with no `Access-Control-Allow-*` headers, so the browser refuses it.
+3. Holds, through a different API than planned. Jaeger 2.23 no longer serves the legacy `/api/traces` endpoint (it answers `404`); the trace is found with `GET /api/v3/traces?query.service_name=api-gateway&query.attributes={"correlation.id":"<id>"}` plus a start-time window, and the answer is OTLP JSON. `verify.sh` uses this API. The UI search by tag (`correlation.id=<id>`) works as before.
+4. Holds. Collector 0.167.0 and Jaeger 2.23.0 start with the committed configuration files and stay healthy; Jaeger lists `frontend`, `api-gateway`, `search-service` and `provider-ignav`. A search made from the browser produces one trace whose root span comes from `@opentelemetry/instrumentation-fetch` in `frontend`, followed by the gateway, `search-service` and `provider-ignav` spans (8 spans in all).

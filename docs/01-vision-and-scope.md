@@ -21,13 +21,17 @@ SkyRoute is a flight comparison platform that queries several providers at the s
 | --- | --- |
 | Anonymous traveler | Search flights, compare prices across providers, go to checkout |
 | Registered traveler | Book on SkyRoute Air, manage bookings, create price alerts |
-| Administrator (phase 2) | Monitor provider status, quota usage and metrics |
+| Administrator (after the MVP) | Monitor provider status, quota usage and metrics |
+
+The MVP has no administrator view: provider status is shown to travelers in the search results, and quota usage is visible in the Grafana dashboards.
 
 ## Scope
 
-### In scope - MVP (phases 1 to 3)
+### In scope - MVP (phases 0 to 3)
 
-- One-way and round-trip search with passenger mix (adults, children, infants) and cabin class.
+Phase 0 is the foundation and a walking skeleton (frontend, gateway, a stub `search-service` and a stub `provider-ignav` running end to end with one trace). Phases 1 to 3 deliver the product:
+
+- One-way and round-trip search with passenger mix (adults, children, infants) and cabin class; prices in USD, EUR or COP.
 - Airport autocomplete.
 - Parallel queries to multiple providers, returning partial results when a provider fails.
 - Offer normalization, de-duplication and cross-provider price comparison.
@@ -36,9 +40,13 @@ SkyRoute is a flight comparison platform that queries several providers at the s
 - Full booking on SkyRoute Air: seat map, 10-minute seat hold, simulated payment, confirmation and cancellation.
 - Sign-up and sign-in.
 - "My bookings".
+- Booking events published through a transactional outbox to one SNS topic (no consumers until phase 4).
+
+The MVP uses three providers: Ignav, SerpApi Google Flights and SkyRoute Air. Duffel joins in phase 4.
 
 ### In scope - after the MVP (phases 4 and 5)
 
+- Event consumers (SQS queues with dead-letter queues) and payment events.
 - Email notifications (booking confirmed, cancelled, about to expire).
 - Booking integration with Duffel in test mode.
 - Price alerts.
@@ -54,7 +62,8 @@ SkyRoute is a flight comparison platform that queries several providers at the s
 
 ## Success criteria
 
-- Search across 4 providers responds in under 5 seconds (p95), even when one provider fails.
+- Search across the 3 MVP providers responds in under 5 seconds (p95), even when one provider fails (4 providers once Duffel joins in phase 4).
 - Zero double bookings of the same seat under concurrent load tests.
-- Test coverage of at least 80% in the domain layer of every service.
+- Test coverage of at least 80% of the domain layer and at least 70% of the whole of every service.
+- The MVP is built at zero spend: no paid provider plan and no cloud resource before phase 5.
 - Public demo deployed on AWS, with a README that includes the architecture diagram, key decisions and a getting-started guide.

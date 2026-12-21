@@ -40,4 +40,11 @@ JaCoCo enforces 80% line coverage of `domain` and 70% of the service in `mvnw ve
 
 The spike checks, on a throwaway `spike/phase-0-hexagonal-archunit` branch that is never merged, that an ArchUnit rule written with `noClasses().that().resideInAPackage("..domain..")` fails the build when a domain class imports `org.springframework`, and that the JaCoCo `check` goal can hold a separate rule for one package.
 
-Outcome: pending the owner's run. The production test `HexagonalArchitectureTest` in each service covers the same rules; the owner records the spike outcome here before the skeleton checkpoint.
+### Outcome (run 2026-12-21)
+
+Run in `search-service` with a throwaway class, deleted afterwards (the service builds green again).
+
+1. Holds. A class in `com.skyroute.search.domain` calling `org.springframework.util.Assert` made `HexagonalArchitectureTest.domainDependsOnlyOnJavaAndItself` fail with "Rule 'classes that reside in a package '..domain..' should only depend on classes that reside in any package ['java..', '..domain..']' was violated", naming the method and line.
+2. Holds. With the Spring import removed but 40 uncovered domain lines added, `mvnw verify` failed only on the package rule: "Rule violated for package com.skyroute.search.domain: lines covered ratio is 0.54, but expected minimum is 0.80"; the service-wide 70% rule still passed.
+
+Still open from the code review: the application-layer rule passes only through `allowEmptyShould`, and there is no rule between `adapters.in` and `adapters.out` or towards `config`. These are tightened when phase 1 adds real application code.

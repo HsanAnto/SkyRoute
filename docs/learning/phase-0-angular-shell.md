@@ -28,4 +28,8 @@ The spike checks, on a throwaway `spike/phase-0-angular-shell` branch that is ne
 2. `ng add @angular/material` produces a Material 3 theme that follows `prefers-color-scheme`.
 3. The OpenTelemetry web SDK fetch instrumentation sees requests made by Angular's `HttpClient` with `withFetch()`.
 
-Outcome: pending the owner's run. Points 1 and 2 were exercised while the frontend was generated; point 3 needs the running stack and is checked by hand at the skeleton checkpoint. The owner records the outcome here.
+### Outcome (run 2026-12-21)
+
+1. Holds, with one open point. Angular CLI 22.3.2 project: standalone components, no `zone.js` dependency and no `provideZoneChangeDetection` (zoneless), unit tests through `@angular/build:unit-test` with Vitest. TypeScript is 6.0.3, where `strict` is on by default even though `tsconfig.json` does not set it: a probe file compiled with the frontend's settings failed with TS7006 (implicit `any`) and TS2322 (`null` to `string`). Open: `strictTemplates` is not set in `angularCompilerOptions`; whether Angular 22 enables it by default was not checked, so it is set explicitly or checked in phase 1.
+2. Holds. `styles.scss` applies `mat.theme()` and `color-scheme: light dark`, so the Material 3 theme follows `prefers-color-scheme`.
+3. Holds. A search made from the skeleton page with `HttpClient` and `withFetch()` produced a root span from `@opentelemetry/instrumentation-fetch` in service `frontend`, in the same trace as the gateway, `search-service` and `provider-ignav` spans, so the fetch instrumentation sees the request and propagates `traceparent`.

@@ -1,24 +1,29 @@
 # 04 - API contracts
 
-The full contracts will live in `contracts/openapi/*.yaml` and `contracts/events/*.schema.json`. This document defines their first version.
+The contracts live in `contracts/openapi/*.yaml`, `contracts/events/*.schema.json` and `contracts/config/`. Each one is written or changed before the code that implements it, in the same pull request. Phase 0 contains `contracts/openapi/public-search.yaml` (search and the gateway headers) and `contracts/openapi/provider-internal.yaml` (the internal provider search); the others are added by the phase that builds them. This document is the overview.
 
-Conventions: JSON, `camelCase`, ISO-8601 dates, money as `{ "amount": "1250.00", "currency": "USD" }` (amount as a string to avoid precision loss), errors as **RFC 9457 Problem Details**, version in the path (`/api/v1`).
+Conventions: JSON, `camelCase`, ISO-8601 dates (`2027-03-10`) and instants (`2027-03-10T15:35:00Z`), local flight times without offset (`2027-03-10T15:35`, airport local time), money as `{ "amount": "1250.00", "currency": "USD" }` (amount as a string to avoid precision loss; currencies `USD`, `EUR` and `COP`), errors as **RFC 9457 Problem Details** (`application/problem+json`), version in the path (`/api/v1`). Every request and response carries `X-Correlation-Id`.
+
+Changes: additive changes (a new optional field, a new operation, a new enum value consumers can ignore) keep the version; consumers ignore unknown fields. A breaking change needs a new path version served beside the old one until every consumer has moved.
 
 ## Public API (through `api-gateway`)
 
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| GET | `/api/v1/airports?query=bog` | No | Airport autocomplete |
-| POST | `/api/v1/searches` | No | Runs a search and returns unified offers |
-| GET | `/api/v1/offers/{offerId}` | No | Offer details (re-validates the price with the provider) |
-| POST | `/api/v1/offers/{offerId}/booking-link` | No | Checkout link for `REDIRECT` offers |
-| GET | `/api/v1/flights/{flightId}/seats` | No | Seat map (SkyRoute Air only) |
-| POST | `/api/v1/bookings` | Yes | Creates a booking and holds the seat. Requires `Idempotency-Key` |
-| GET | `/api/v1/bookings` | Yes | Current user's bookings |
-| GET | `/api/v1/bookings/{bookingId}` | Yes | Booking details and status |
-| POST | `/api/v1/bookings/{bookingId}/payment` | Yes | Pays for the booking. Requires `Idempotency-Key` |
-| POST | `/api/v1/bookings/{bookingId}/cancel` | Yes | Cancels the booking |
-| GET / POST / DELETE | `/api/v1/price-alerts` | Yes | Price alerts (phase 4) |
+| Method | Path | Auth | Description | Phase |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/airports?query=bog` | No | Airport autocomplete: up to 10 airports; queries under 2 characters return an empty list | 1 |
+| POST | `/api/v1/searches` | No | Runs a search and returns unified offers | 0 (stub), 1 |
+| GET | `/api/v1/offers/{offerId}` | No | Offer details with a fresh price from the owning provider | 1 |
+| GET | `/api/v1/flights/{flightId}/seats` | No | Seat map (SkyRoute Air only), routed directly to `skyroute-air` | 3 |
+| POST | `/api/v1/bookings` | Yes | Creates a booking and holds every seat. Requires `Idempotency-Key` | 3 |
+| GET | `/api/v1/bookings` | Yes | Current user's bookings, newest first; failed bookings are not listed | 3 |
+| GET | `/api/v1/bookings/{bookingId}` | Yes | Booking details and status | 3 |
+| POST | `/api/v1/bookings/{bookingId}/price-confirmation` | Yes | Accepts a price that changed when the seats were held; required before paying when `priceChanged` is true | 3 |
+| POST | `/api/v1/bookings/{bookingId}/payment` | Yes | Pays for the booking with a test card. Requires `Idempotency-Key` | 3 |
+| POST | `/api/v1/bookings/{bookingId}/cancel` | Yes | Cancels a held or confirmed booking (`409 /problems/payment-in-progress` while a payment runs) | 3 |
+| DELETE | `/api/v1/me/personal-data` | Yes | Removes passenger names, birth dates and the contact email from the traveler's bookings (trim candidate) | 3 |
+| GET / POST / DELETE | `/api/v1/price-alerts` | Yes | Price alerts | 4 |
+
+"Book on..." uses the booking link returned with the search results; there is no booking-link endpoint, so no extra provider call is made.
 
 ### Example: search
 
@@ -71,7 +76,13 @@ Content-Type: application/json
 }
 ```
 
-`status` is `COMPLETE` when every active provider responded, and `PARTIAL` when at least one failed or was skipped.
+The example shows the target system with four providers; the MVP has three (no Duffel).
+
+- `status` is `COMPLETE` when every active provider responded, and `PARTIAL` when at least one failed or was skipped. Provider statuses: `OK`, `TIMEOUT`, `ERROR`, `CIRCUIT_OPEN`, `SKIPPED_QUOTA`.
+- The answer is complete at v1 from phase 1: the comparison fields (`alsoAvailableAt`, `tags`, provider `fromCache`, `approximatePrice`) are optional and stay empty until phase 2 fills them.
+- Converted prices carry `approximatePrice: true`.
+- When no provider answers (and not all were skipped for quota), the answer is `503 /problems/no-provider-available`. When all were skipped for quota it is `200`, `PARTIAL`, with no offers.
+- Validation: origin and destination are known IATA codes and differ; departure is not in the past nor more than 330 days ahead; return is not before departure; 1 to 9 passengers with at least 1 adult and no more infants than adults; cabin `ECONOMY`, `PREMIUM_ECONOMY`, `BUSINESS` or `FIRST`; currency `USD`, `EUR` or `COP`. Each invalid field is named in a `400 /problems/validation`.
 
 ### Example: create booking
 
@@ -82,15 +93,50 @@ Idempotency-Key: 6b1f2c9e-...
 
 {
   "offerId": "off_skyroute_8812",
+  "currency": "USD",
   "passengers": [
-    { "type": "ADULT", "firstName": "Ana", "lastName": "Perez", "birthDate": "1995-05-02", "documentNumber": "X1234567", "seat": "14A" }
+    { "type": "ADULT", "firstName": "Ana", "lastName": "Perez", "birthDate": "1995-05-02",
+      "seats": [ { "flightId": "SR101-2027-03-10", "seat": "14A" } ] }
   ],
-  "contact": { "email": "ana@example.com", "phone": "+57 300 000 0000" }
+  "contactEmail": "ana@example.com"
 }
 ```
 
-Response `201 Created`: `{ "bookingId": "bkg_...", "status": "SEAT_HELD", "holdExpiresAt": "...", "total": { ... } }`.
-If the seat is already taken: `409 Conflict` with `type: /problems/seat-unavailable`.
+- Each adult and child has one seat per flight of the offer; an infant has no seat and travels on an adult's lap (`lapOf`). Age bands are measured on the date of the last flight: adult 12 or older, child 2 to 11, infant under 2.
+- No document number or phone is asked for.
+- Response `201 Created`: `{ "bookingId": "bkg_...", "status": "SEAT_HELD", "holdExpiresAt": "...", "total": { ... }, "priceChanged": false }`. When the SkyRoute Air price changed since the search, `priceChanged` is true and the traveler confirms the new total before paying.
+- If any seat is already taken, no seat is held: `409 Conflict` with `type: /problems/seat-unavailable` and `seats[]` naming them.
+- The payment answer is the booking after the attempt: `CONFIRMED`; `SEAT_HELD` after a decline with the attempts left; `CANCELLED` (`PAYMENT_FAILED`) after the third decline; `PAYMENT_PENDING` after a timeout (retry with the same key); or `FAILED` (`TICKETING_FAILED`) with the payment refunded.
+
+## Problem types
+
+| Type | Status | Raised by | When |
+| --- | --- | --- | --- |
+| `/problems/validation` | 400 | All | A field is invalid; `errors[]` names each field |
+| `/problems/idempotency-key-missing` | 400 | Bookings, payments | Mutation without `Idempotency-Key` |
+| `/problems/idempotency-key-reused` | 422 | Bookings, payments | Same key, different body |
+| `/problems/unauthorized` | 401 | Gateway | Missing or invalid JWT |
+| `/problems/not-found` | 404 | All | Unknown ID, or another user's booking |
+| `/problems/no-provider-available` | 503 | Search | No provider answered and not all were skipped for quota |
+| `/problems/offer-unavailable` | 410 | Search, providers, bookings | The offer no longer exists at the provider |
+| `/problems/seat-unavailable` | 409 | Providers, bookings | A requested seat is taken; `seats[]` names them |
+| `/problems/invalid-booking-state` | 409 | Bookings | The action is not allowed in the current state |
+| `/problems/payment-in-progress` | 409 | Bookings | Cancel while `PAYMENT_PENDING` |
+| `/problems/hold-expired` | 409 | Bookings | Pay after the hold expired |
+| `/problems/provider-error` | 502 | Providers | The provider failed or answered badly |
+| `/problems/upstream-timeout` | 504 | Gateway | The service behind the route did not answer within the route timeout |
+| `/problems/service-unavailable` | 503 | Gateway | The service behind the route could not be reached |
+
+Every Problem Details answer carries the request's `X-Correlation-Id`, and the gateway's own answers also carry the CORS headers, so the browser can read them.
+
+## Headers
+
+| Header | Set by | Rule |
+| --- | --- | --- |
+| `X-Correlation-Id` | Gateway when absent or invalid; every service forwards it on HTTP calls and in the event envelope | Lowercase UUID. A valid UUID in any case is kept as the same value, normalized to lowercase; anything else is replaced. Echoed in every response |
+| `X-User-Id` | Gateway, from the JWT `sub` claim, on authenticated routes only | Services trust it only from the gateway network; any value sent by the browser is removed |
+| `Authorization` | Browser | Validated by the gateway; services do not re-validate in the MVP |
+| `Idempotency-Key` | Browser (bookings, payments); `booking-service` (calls to `payment-service`, and the booking ID towards `skyroute-air`) | Same key within 24 hours returns the same answer |
 
 ## Internal provider contract
 
@@ -98,13 +144,17 @@ Every adapter (`provider-*` and `skyroute-air`) exposes:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model |
-| GET | `/internal/v1/offers/{providerOfferId}` | Re-validates price and availability |
-| POST | `/internal/v1/offers/{providerOfferId}/booking-link` | `REDIRECT` providers only |
-| POST | `/internal/v1/holds` | `DIRECT` providers only: holds seats or the offer. Idempotent |
-| DELETE | `/internal/v1/holds/{holdId}` | Releases the hold (compensation) |
-| POST | `/internal/v1/holds/{holdId}/confirm` | Tickets the booking and returns the record locator (PNR) |
-| GET | `/internal/v1/health/provider` | External provider status and remaining quota |
+| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. Called by `search-service` with a 3 s budget |
+| GET | `/internal/v1/offers/{providerOfferId}` | Re-checks price and availability |
+| POST | `/internal/v1/holds` | `DIRECT` providers only: holds every seat of a booking, all or nothing. Idempotent by booking ID |
+| DELETE | `/internal/v1/holds/{holdId}` | Releases the hold (compensation). Idempotent; releasing a released or expired hold answers `204` |
+| POST | `/internal/v1/holds/{holdId}/confirm` | Tickets the booking and returns the 6-character record locator (PNR). Idempotent |
+
+Internal endpoints are not routed by the gateway; they are reachable only on the Compose network (or the VPC). The MVP has no booking-link endpoint (the link comes with the search results) and no provider health endpoint (provider status comes with each search answer and from metrics).
+
+## Internal payment API (phase 3)
+
+`payment-service` exposes `POST /internal/v1/payments` (authorize a simulated payment by test card; requires `Idempotency-Key`), `GET /internal/v1/payments/{paymentId}` (read a payment, used to settle a timed-out attempt) and `POST /internal/v1/payments/{paymentId}/refund` (mark it refunded; idempotent). Only `booking-service` calls it, with a 3 s timeout and one retry with the same key. The full card number and CVC are never stored, logged or traced: only the last four digits and the brand.
 
 ## Events (SNS to SQS)
 
@@ -121,14 +171,17 @@ Common envelope:
 }
 ```
 
-| Event | Publisher | Consumers | `data` |
-| --- | --- | --- | --- |
-| `booking.seat-held` | booking | notification | bookingId, userId, holdExpiresAt |
-| `booking.confirmed` | booking | notification, price-alert | bookingId, userId, pnr, itinerary, total |
-| `booking.cancelled` | booking | notification | bookingId, userId, reason |
-| `booking.expired` | booking | notification | bookingId, userId |
-| `payment.succeeded` | payment | booking | paymentId, bookingId, amount |
-| `payment.failed` | payment | booking | paymentId, bookingId, reason |
-| `price.dropped` | price-alert | notification | alertId, userId, route, previousPrice, newPrice |
+| Event | Publisher | Consumers | `data` | Phase |
+| --- | --- | --- | --- | --- |
+| `booking.seat-held` | booking | notification | bookingId, userId, holdExpiresAt | 3 |
+| `booking.confirmed` | booking | notification, price-alert | bookingId, userId, pnr, flightIds, total | 3 |
+| `booking.cancelled` | booking | notification | bookingId, userId, reason | 3 |
+| `booking.expired` | booking | notification | bookingId, userId | 3 |
+| `payment.succeeded` | payment | booking | paymentId, bookingId, amount | 4 |
+| `payment.failed` | payment | booking | paymentId, bookingId, reason | 4 |
+| `price.dropped` | price-alert | notification | alertId, userId, route, previousPrice, newPrice | 4 |
 
-Consumers are **idempotent** (they store processed `eventId` values) and every queue has a **dead-letter queue** after 5 attempts.
+- In phase 3 the booking events are written only through the transactional outbox of `booking-service` to one SNS topic, `skyroute-booking-events`, on LocalStack. No queue or consumer exists until phase 4. The booking events are described as AsyncAPI 3.0, and the JSON Schema files in `contracts/events/` are generated from it.
+- `booking.seat-held` is published only on the first entry into `SEAT_HELD`; a declined payment that returns the booking to `SEAT_HELD` publishes nothing.
+- No event carries passenger names, emails or birth dates; `userId` is the opaque identity-provider subject.
+- From phase 4, consumers are **idempotent** (they store processed `eventId` values) and every queue has a **dead-letter queue** after 5 attempts.
