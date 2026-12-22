@@ -1,17 +1,16 @@
-# Test profile: automated tests. The adapter is a WireMock server whose URL the tests set; stores, when
-# phase 1 adds Redis, run in Testcontainers (never in-memory substitutes, BR1.7).
+# Test profile: automated tests. There is no default address for the adapter or for Redis: a test that forgets to
+# start its WireMock server or its Redis container does not start (NFR17.3).
 skyroute:
   search:
-    ignav:
-      base-url: http://localhost:1
+    exchange-rates-file: ../../infra/config/exchange-rates.yaml
 
 management:
   tracing:
     sampling:
       probability: 1.0
+    export:
+      otlp:
+        enabled: false
   opentelemetry:
     tracing:
       sampler: always-on
-      export:
-        otlp:
-          endpoint: http://localhost:1/v1/traces

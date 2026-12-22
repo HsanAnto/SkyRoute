@@ -1,0 +1,20 @@
+{
+  "name": "Ignav stand-in: BOG to SCL answers after 1.5 s, for the 20 searches at once of scripts/measure-search.sh",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/flights/search",
+    "bodyPatterns": [
+      { "matchesJsonPath": { "expression": "$.from", "equalTo": "BOG" } },
+      { "matchesJsonPath": { "expression": "$.to", "equalTo": "SCL" } }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "fixedDelayMilliseconds": 1500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "ignav-search-two-flights.json"
+  }
+}

@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 
 /** How the gateway tells a slow downstream from an unreachable one. */
 class GatewayProblemHandlerTest {
@@ -29,12 +31,38 @@ class GatewayProblemHandlerTest {
                 .contains(GatewayProblemHandler.Problem.SERVICE_UNAVAILABLE);
     }
 
+    /** The routing filter wraps every timeout in a 504, the pool's own timeout included. */
+    @Test
+    void aFullConnectionPoolIsServiceUnavailableAndNotATimeout() {
+        ResponseStatusException poolTimeout = new ResponseStatusException(
+                HttpStatus.GATEWAY_TIMEOUT, "wrapped", new PoolAcquireTimeoutException(Duration.ofMillis(500)));
+
+        assertThat(GatewayProblemHandler.classify(poolTimeout))
+                .contains(GatewayProblemHandler.Problem.SERVICE_UNAVAILABLE);
+    }
+
     @Test
     void otherErrorsAreLeftToTheDefaultHandler() {
         assertThat(GatewayProblemHandler.classify(new IllegalStateException("boom")))
                 .isEmpty();
         assertThat(GatewayProblemHandler.classify(new ResponseStatusException(HttpStatus.NOT_FOUND)))
                 .isEmpty();
+    }
+
+    @Test
+    void aRoutingFailureKeepsTheClassesAndTheStackButNoText() {
+        IllegalStateException fault =
+                new IllegalStateException("/api/v1/offers/secret", new IllegalArgumentException("secret"));
+
+        RoutingFailure failure = new RoutingFailure(fault);
+        failure.addSuppressed(new RuntimeException("secret"));
+
+        assertThat(failure.problem()).isEqualTo(GatewayProblemHandler.Problem.INTERNAL_ERROR);
+        assertThat(failure)
+                .hasMessage("java.lang.IllegalStateException, caused by java.lang.IllegalArgumentException")
+                .hasNoCause()
+                .hasNoSuppressedExceptions();
+        assertThat(failure.getStackTrace()).isNotEmpty().isEqualTo(fault.getStackTrace());
     }
 
     @Test

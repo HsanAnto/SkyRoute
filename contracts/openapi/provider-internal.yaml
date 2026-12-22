@@ -44,7 +44,11 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
   /offers/{providerOfferId}:
     get:
-      summary: Re-check price and availability (C1 GET /offers)
+      summary: Re-check price and availability, only for providers asked live
+      description: >-
+        Used by C1 `GET /offers/{offerId}` only for a provider whose results are never stored
+        (SKYROUTE_AIR, phase 2). For the others search-service answers from the stored search and does
+        not call the adapter.
       operationId: recheckOffer
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -183,8 +187,17 @@ components:
       type: object
       required: [providerOfferId, price, bookingType, slices]
       properties:
-        providerOfferId: { type: string }
-        price: { $ref: '#/components/schemas/Money' }
+        providerOfferId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[\x20-\x7E]+$'
+          description: printable ASCII, unique within one answer
+        price:
+          $ref: '#/components/schemas/Money'
+          description: >-
+            greater than 0, in the provider's own currency; the total for all passengers of the request,
+            infants included, and all slices. An adapter whose provider quotes per person adds them up
         bookingType: { type: string, enum: [REDIRECT, DIRECT] }
         bookingLink: { type: string, format: uri }
         slices: { type: array, description: same Slice shape as C1 }

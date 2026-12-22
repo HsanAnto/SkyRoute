@@ -10,7 +10,7 @@ container with a memory limit, every published port bound to 127.0.0.1. No cloud
 | `docker compose up -d` | `core`: PostgreSQL, Redis, Keycloak (dev mode, empty `skyroute` realm), Mailpit |
 | `docker compose --profile apps up -d` | core plus the WireMock Ignav stand-in, `provider-ignav`, `search-service`, `api-gateway`, `frontend` |
 | `docker compose --profile apps --profile observability up -d` | everything, plus the OpenTelemetry Collector, Jaeger, Prometheus and Grafana |
-| `docker compose --profile apps --profile observability down` | stops and removes the containers (add `-v` to drop the PostgreSQL volume) |
+| `docker compose --profile apps --profile observability down` | stops and removes the containers (`-v` also deletes the volumes, see "Data that survives") |
 
 The first `--profile apps` start builds the four images; rebuild after a code change with
 `docker compose --profile apps build`.
@@ -20,7 +20,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 | URL | What |
 | --- | --- |
 | http://localhost:4200 | Frontend (skeleton check page) |
-| http://localhost:8080 | api-gateway (`POST /api/v1/searches`); port from `GATEWAY_PORT` |
+| http://localhost:8080 | api-gateway (`/api/v1/airports`, `/api/v1/searches`, `/api/v1/offers/{offerId}`); port from `GATEWAY_PORT` |
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |
 | http://localhost:9090 | Prometheus |
@@ -39,7 +39,20 @@ Compose network.
 
 Copy `.env.example` to `.env` to change a value; never commit `.env`. Without `.env` the same local defaults
 apply. Variables: `GATEWAY_PORT`, `POSTGRES_PORT`, `FRONTEND_ORIGIN`, `API_BASE_URL`, `OTLP_TRACES_URL`,
-`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`.
+`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and the limits of the Ignav allowance below.
+
+### Ignav allowance
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `IGNAV_LIFETIME_TOTAL` | 1000 | Free Ignav calls in total; Ignav is skipped at 90% of it |
+| `IGNAV_DAILY_CAP` | 30 | Ignav calls per UTC day |
+| `IGNAV_FAILED_CALL_CAP` | 30 | Failed Ignav calls per UTC day |
+
+### Exchange rates
+
+`../config/exchange-rates.yaml` holds the fixed rates and the date they were set. `search-service` reads it at start and
+stops when it is not valid. After a change: `docker compose --profile apps restart search-service`.
 
 ### Host ports
 
@@ -56,6 +69,20 @@ The gateway allows the frontend's origin (`FRONTEND_ORIGIN`), so changing the ga
 LocalStack (SNS, SQS) is not in the phase 0 stack: current releases need a LocalStack account auth token and
 nothing uses SNS or SQS before phase 3. It is added back in phase 3, with `LOCALSTACK_AUTH_TOKEN` from a free
 LocalStack account read from your shell environment (never a file) and from a repository secret in CI.
+
+## Data that survives
+
+| Volume | Holds |
+| --- | --- |
+| `postgres-data` | The PostgreSQL databases |
+| `redis-data` | The quota counters and the stored search results, written every second |
+
+Both survive a restart, `docker compose down` and a rebuild. `docker compose down -v` deletes them, **and with them the
+quota counters start again from 0**. Ignav's own dashboard is the source of truth for the real allowance used: before
+enabling real calls again, set the counter from it (see "Owner tasks" in `services/search-service/README.md`).
+
+Redis keeps at most 80 MB of data. When it is full it removes stored results, which have an expiry, and never the
+counters, which have none.
 
 ## Memory
 
@@ -79,20 +106,22 @@ LocalStack account read from your shell environment (never a file) and from a re
 ## Timeouts (total time, connect included)
 
 provider-ignav to the stand-in 2 s, search-service to provider-ignav 3 s, gateway to search-service 4 s, browser
-to gateway 10 s: each inner limit fires first.
+to gateway 10 s: each inner limit fires first. A request waits at most 500 ms for one of the 50 connections between the
+gateway and `search-service`, then gets a `503`; each use of Redis is abandoned after 200 ms.
 
 ## Verify
 
 From the repository root:
 
 ```bash
-bash scripts/verify.sh          # starts the stack, checks health, a search, its trace in Jaeger and the failure path
-bash scripts/measure-search.sh  # 100 searches, prints p50 and p95 (local only)
+bash scripts/verify.sh          # starts the stack; checks health, airports, a search, its trace, the stored result, a Redis restart and the failure path
+bash scripts/measure-search.sh  # cached search, airports, offer details and 20 searches at once; prints p50 and p95 (local only)
 ```
 
 ## Health
 
 Each service has a Docker health check and starts only when the service it calls is healthy
-(stand-in, then `provider-ignav`, then `search-service`, then `api-gateway`, then `frontend`). The Collector image
+(stand-in, then `provider-ignav`, then `search-service`, then `api-gateway`, then `frontend`). `search-service` waits only for Redis to
+start, because it also runs without it. The Collector image
 has no shell, so it has no Docker health check; `verify.sh` checks its health extension instead. A container
 that is not healthy is named by `docker compose ps`.

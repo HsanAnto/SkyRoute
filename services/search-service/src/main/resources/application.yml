@@ -1,5 +1,5 @@
-# search-service (phase 0 stub): settings shared by every profile. Profile files: application-local.yml,
-# application-test.yml, application-aws.yml (phase 5 placeholder).
+# search-service: settings shared by every profile. Profile files: application-local.yml, application-test.yml,
+# application-aws.yml (phase 5 placeholder).
 spring:
   application:
     name: search-service
@@ -7,9 +7,19 @@ spring:
     default: local
   main:
     banner-mode: off
-  mvc:
-    problemdetails:
+  threads:
+    virtual:
       enabled: true
+  lifecycle:
+    # Requests running at shutdown get this long to end; Compose waits 10 s before it kills the container (NFR13.4).
+    timeout-per-shutdown-phase: 5s
+  data:
+    redis:
+      # No default here: a start without an address stops and names the variable.
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      repositories:
+        enabled: false
 
 server:
   port: 8081
@@ -17,11 +27,18 @@ server:
 
 skyroute:
   search:
+    exchange-rates-file: ${EXCHANGE_RATES_FILE:}
     ignav:
       base-url: ${PROVIDER_IGNAV_URL:}
-      # Total time for one call to the adapter, connect included (C2, NFR16.2); connect alone gets 1 s.
+      # Total time for one call to the adapter, connect included (C2, NFR1.2); connect alone gets 1 s.
       timeout: 3s
       connect-timeout: 1s
+      cache-duration: 30m
+      # Protection of the free allowance (BR5.2, BR5.7). The cut-off applies to the lifetime total only.
+      lifetime-total: ${IGNAV_LIFETIME_TOTAL:1000}
+      cut-off-percent: 90
+      daily-cap: ${IGNAV_DAILY_CAP:30}
+      failed-call-cap: ${IGNAV_FAILED_CALL_CAP:30}
 
 management:
   server:
@@ -33,10 +50,20 @@ management:
   endpoint:
     health:
       show-details: never
+  health:
+    # Without Redis the service still answers airports, so its health does not follow Redis (NFR13.3). The metric
+    # skyroute.redis.failures and the logs show the state of Redis.
+    redis:
+      enabled: false
   metrics:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+  # Prometheus reads the metrics; without this, Spring Boot would also try to push them to the Collector every minute.
+  otlp:
+    metrics:
+      export:
+        enabled: false
   opentelemetry:
     tracing:
       export:

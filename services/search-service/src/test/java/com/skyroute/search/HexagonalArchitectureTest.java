@@ -29,4 +29,30 @@ class HexagonalArchitectureTest {
             .dependOnClassesThat()
             .resideInAnyPackage("..adapters..", "org.springframework..")
             .because("use cases talk to the outside only through ports");
+
+    @ArchTest
+    static final ArchRule onlyTheRedisAdapterUsesSpringDataRedis = noClasses()
+            .that()
+            .resideOutsideOfPackages("..adapters.out.redis..", "..config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("org.springframework.data..", "io.lettuce..")
+            .because("the rest of the service knows only its ports; config wires the connection");
+
+    @ArchTest
+    static final ArchRule configOnlyPassesTheRedisConnectionOn = noClasses()
+            .that()
+            .resideInAPackage("..config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("org.springframework.data.redis.core..", "io.lettuce..");
+
+    @ArchTest
+    static final ArchRule onlyTheProviderAdapterUsesResilience4j = noClasses()
+            .that()
+            .resideOutsideOfPackage("..adapters.out.http..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAPackage("io.github.resilience4j..")
+            .because("the time limit, and in phase 2 the retry and the circuit breaker, are in one place");
 }

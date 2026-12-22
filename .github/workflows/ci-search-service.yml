@@ -26,12 +26,12 @@ jobs:
         with:
           fetch-depth: 0
       - id: diff
-        name: Did this service, the contracts or this workflow change?
+        name: Did this service, the contracts, the files its tests read or this workflow change?
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
-          PATTERN: '^(services/search-service/|contracts/|\.github/workflows/ci-search-service\.yml$)'
+          PATTERN: '^(services/search-service/|contracts/|infra/config/exchange-rates\.yaml$|infra/docker-compose/docker-compose\.yml$|\.github/workflows/ci-search-service\.yml$)'
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then

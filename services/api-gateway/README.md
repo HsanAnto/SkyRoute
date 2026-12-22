@@ -2,16 +2,18 @@
 
 Single entry point of the SkyRoute public API. Spring Cloud Gateway (WebFlux) on Java 25 and Spring Boot 4.
 
-In phase 0 (walking skeleton) it:
+It:
 
-- routes `/api/v1/**` to `search-service`; no route reaches `/internal/**`;
+- routes `/api/v1/airports`, `/api/v1/searches` and `/api/v1/offers/**` to `search-service`. Any other path answers
+  `404`; each new service adds its own paths, and no route reaches `/internal/**`;
 - normalizes `X-Correlation-Id` (a well-formed UUID is kept and lowercased, anything else is replaced by a new
   lowercase UUID v4), forwards it downstream, echoes it on every answer, adds it to logs (`correlationId`) and to
   the server span (`correlation.id`);
 - answers CORS for the frontend origin only (no credentials, `X-Correlation-Id` exposed);
 - turns routing failures into RFC 9457 Problem Details with `X-Correlation-Id` and CORS headers:
   `504 /problems/upstream-timeout` when `search-service` does not answer within 4 s, and
-  `503 /problems/service-unavailable` when it cannot be reached;
+  `503 /problems/service-unavailable` when it cannot be reached or no connection to it is free within 500 ms;
+- never writes an offer ID to a span or a problem answer: the route `/api/v1/offers/{offerId}` is shown instead;
 - removes any `X-User-Id` sent by a client;
 - exports traces over OTLP HTTP and exposes Prometheus metrics on the management port.
 
@@ -50,7 +52,8 @@ The default profile is `local`.
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 
 Fixed in `application.yml`: route response timeout 4 s with a 1 s connect timeout inside it, CORS max age 10
-minutes, connection pool of 10. Logs are ECS JSON on standard output. No secret is needed in phase 0.
+minutes, and a pool of 50 connections to `search-service` where a request waits at most 500 ms for a free one. Logs are
+ECS JSON on standard output. No secret is needed.
 
 ## Test
 

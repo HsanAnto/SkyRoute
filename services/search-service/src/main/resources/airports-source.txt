@@ -1,0 +1,41 @@
+airports.tsv: commercial airports for the airport suggestions (docs/07-backlog.md, F1-1)
+
+Source      OurAirports, https://ourairports.com/data/
+Files       https://davidmegginson.github.io/ourairports-data/airports.csv
+            https://davidmegginson.github.io/ourairports-data/countries.csv
+Downloaded  2026-12-21
+License     Public domain. The source says: "All data is released to the Public Domain, and comes with no
+            guarantee of accuracy or fitness for use." Its data repository carries the Unlicense.
+Rows        4009
+
+Columns, separated by tabs: IATA code, name, city, country in English, size (LARGE, MEDIUM or SMALL).
+The city is the airport name when the source has none.
+Kept: large, medium and small airports with an IATA code and scheduled service. Left out: heliports, seaplane
+bases, balloonports and closed airports.
+
+How to rebuild it. This is done by hand; the build and the service never download anything.
+
+1. Download the two files into a new, empty directory.
+2. Save the script below outside that directory and run it:
+   python -I build_airports.py <directory of the two files> services/search-service/src/main/resources/airports.tsv
+3. Update the date and the number of rows above, and run the tests of the service.
+
+import csv, re, sys
+source, target = sys.argv[1], sys.argv[2]
+def rows(name):
+    with open(f"{source}/{name}.csv", encoding="utf-8", newline="") as f:
+        yield from csv.DictReader(f)
+def clean(text):
+    return re.sub(r"\s+", " ", text).strip()
+countries = {row["code"]: clean(row["name"]) for row in rows("countries")}
+sizes = {"large_airport": "LARGE", "medium_airport": "MEDIUM", "small_airport": "SMALL"}
+airports = []
+for row in rows("airports"):
+    code = row["iata_code"].strip()
+    if row["type"] in sizes and row["scheduled_service"] == "yes" and re.fullmatch("[A-Z]{3}", code):
+        name = clean(row["name"])
+        airports.append((code, name, clean(row["municipality"]) or name, countries[row["iso_country"]], sizes[row["type"]]))
+airports.sort(key=lambda airport: airport[0])  # stable: rows with the same code keep their order
+with open(target, "w", encoding="utf-8", newline="\n") as f:
+    f.writelines("\t".join(airport) + "\n" for airport in airports)
+print(len(airports), "airports")

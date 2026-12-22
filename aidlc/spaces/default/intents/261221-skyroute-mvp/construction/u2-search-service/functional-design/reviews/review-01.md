@@ -1,0 +1,32 @@
+## Review
+
+**Verdict:** READY
+**Reviewer:** aidlc-architecture-reviewer-agent
+**Date:** 2026-12-22T00:11:30Z
+**Iteration:** 1
+**Verdict Dictated:** no
+
+### Findings
+
+| ID | Severity | Location | Finding | Required action | Status |
+|---|---|---|---|---|---|
+| R-01 | Major | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR7.3 and BR3.3 (with entities.md > OfferId) | The service can issue an offer ID that it then refuses. `providerOfferId` is "kept exactly as received" and has no length limit here or in `contracts/openapi/provider-internal.yaml`, and BR3.3 does not leave out a long one. The offer ID also carries the provider and the search fingerprint, and BR7.3 answers `404` to any ID over 512 characters. A provider with long offer tokens would list offers whose details can never be opened. | Set a maximum length for `providerOfferId` (in entities.md and C2) that keeps the encoded offer ID within 512 characters. Say in BR3.3 that a longer one leaves the offer out, or raise or remove the limit in BR7.3. | New |
+| R-02 | Major | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/entities.md > ProviderOffer.price and Offer.price | Nothing says whether a price is the total for all passengers or the price of one passenger. AC2.3.1 asks for "one total price", but entities.md, rules.md and the C2 `ProviderOffer.price` field give no meaning. This Unit owns C2 and the adapters are built separately (u3, u5, u6), so one adapter could return a per-person fare and the page would show a wrong total and order offers wrongly. | State in entities.md and in the C2 contract that the price is the total for all passengers and all slices of the request (including how infants count), and add it to the contract corrections table. | New |
+| R-03 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR1.4 (with entities.md > ExchangeRates) | entities.md requires every rate to be greater than 0, but BR1.4 stops start-up only when the file breaks the C7 schema, and the C7 pattern accepts "0". A zero rate would start the service and then fail on division in BR6.1 or price offers at 0. | Add "any rate is not greater than 0" to the BR1.4 stop condition. | New |
+| R-04 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR6.1 and BR6.3 | "Divide by the provider rate, then multiply, exact decimal arithmetic only, no intermediate rounding" cannot be done when the provider currency is EUR or COP: the division usually does not terminate, and exact decimal division then fails. | Say: multiply by the requested rate first, then divide once by the provider rate with the target number of decimals and half-even rounding. | New |
+| R-05 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/functional-spec.md > WF2 steps 8 and 10 | Step 8 answers `503` and "the flow ends", so step 10 never records measurements for `TIMEOUT` and `ERROR`, the outcomes BR3.8 most needs ("every outcome"). | Record the measurements before the `503` is answered. | New |
+| R-06 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR3.8 | Per-provider metrics (FR16.3) are designed into this Unit, but units-generation assigns them to u7-multi-provider-search (U7 responsibilities, story US3.11, phase 2). The spec's "Not in this Unit" list does not say how the two split. | Either move BR3.8 to U7 or state which measurements U2 builds and which remain for U7. | New |
+| R-07 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/entities.md > Airport.size | Every airport with an IATA code and scheduled service is kept, and `size` allows only LARGE, MEDIUM, SMALL. The OurAirports dataset also has heliport and seaplane base types, which can carry both. A developer has to guess whether to drop or map them. | State the dataset types that are kept (for example only large, medium and small airports). | New |
+| R-08 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR2.1 to BR2.6 | Missing required fields (`passengers`, `adults`, `departureDate`, `cabin`) and wrong-format values (an impossible date, text for a count) are not defined. It is unclear whether these name the field, as AC2.2.2 expects, or count as an "unreadable body" with no field entries. | Say that a missing or wrong-format field is reported under its own name, and that "unreadable body" means only text that is not a JSON object. | New |
+| R-09 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/rules.md > BR3.3 | BR3.3 lists only missing field, price, currency and duplicate ID. It does not say what happens to an offer that breaks the other limits in entities.md (more than 2 slices, no segments, duration under 1, unknown booking type, unreadable local time). | Add "or breaks a constraint of ProviderOffer, Slice or Segment" to the BR3.3 condition. | New |
+| R-10 | Minor | aidlc/spaces/default/intents/261221-skyroute-mvp/construction/u2-search-service/functional-design/entities.md > ProviderProfile.cacheDuration | The attribute has a default of 30 minutes and also "absent means never cached". With a default it can never be absent, so it is unclear how a never-cached provider is configured (BR4.4). | Give the default per provider (30 minutes for IGNAV and SERPAPI, none for SKYROUTE_AIR). | New |
+
+### Validation Tool Results
+
+| Tool | Result | Interpretation |
+|---|---|---|
+| `aidlc engine sensor-traceability --stage functional-design` | `pass: true`; no gaps, orphans, missing IDs, invalid entries or invalid targets; `findings_count: 0` | The acceptance criteria are all accounted for and every rule target exists. The check does not test whether a rule fully satisfies its criterion. |
+
+### Summary
+
+No critical flaw was found: the quota reservation, the cache-first order, the store-down behaviour and the status decision are consistent with the Q&A answers and the upstream contracts. The two Major items (offer ID length against the 512-character limit, and the undefined meaning of a price) should be settled before the adapters are built against C2.

@@ -18,9 +18,10 @@ sequenceDiagram
     alt cache hit
       R-->>SS: offers
     else cache miss and quota available
+      SS->>R: reserve one call (checks every limit and counts it in one step)
       SS->>P: POST /internal/v1/offers/search (3 s budget)
       P-->>SS: offers (common model), real or WireMock
-      SS->>R: store with TTL; count the call if it was real
+      SS->>R: store with TTL; settle the reservation
     else circuit open or quota exhausted
       SS-->>SS: mark as CIRCUIT_OPEN or SKIPPED_QUOTA
     end
@@ -30,13 +31,15 @@ sequenceDiagram
   GW-->>FE: 200 OK
 ```
 
-Text fallback: the gateway forwards the search with the correlation ID; `search-service` asks every active provider at the same time, each from the cache when it can, otherwise with a call that counts against its quota when it is real; skipped providers are marked; the results are converted, merged, ranked and tagged, and returned as `COMPLETE` or `PARTIAL`.
+Text fallback: the gateway forwards the search with the correlation ID; `search-service` asks every active provider at the same time, each from the cache when it can, otherwise with a call reserved against its quota first and settled afterwards, so that only a successful real call stays counted; skipped providers are marked; the results are converted, merged, ranked and tagged, and returned as `COMPLETE` or `PARTIAL`.
 
 Notes:
 
 - Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search has a 4 s deadline; each provider has a 3 s budget, and its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout.
 - When at least one provider answers, its offers are returned even if others failed. When none answers, the answer is `503 /problems/no-provider-available`; when all were skipped for quota it is `200` `PARTIAL` with no offers.
-- In phase 0 the same path runs with stubs: `search-service` calls only `provider-ignav`, which answers from WireMock.
+- Settling gives back a simulated call and one that never reached the adapter, and counts a failed one as failed (see [Caching and quota strategy](03-providers.md#caching-and-quota-strategy)). Settling and storing run at the same time and take at most 200 ms.
+- When Redis cannot be reached, no provider is called and the search answers `503 /problems/no-provider-available`.
+- In phase 1 `search-service` calls only `provider-ignav`, without retry.
 - Phase 4 (optional): stream results progressively with Server-Sent Events, so the frontend renders each provider as it responds.
 
 ## Booking on SkyRoute Air (orchestrated saga)

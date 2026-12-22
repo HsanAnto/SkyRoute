@@ -12,7 +12,7 @@ Changes: additive changes (a new optional field, a new operation, a new enum val
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/airports?query=bog` | No | Airport autocomplete: up to 10 airports; queries under 2 characters return an empty list | 1 |
 | POST | `/api/v1/searches` | No | Runs a search and returns unified offers | 0 (stub), 1 |
-| GET | `/api/v1/offers/{offerId}` | No | Offer details with a fresh price from the owning provider | 1 |
+| GET | `/api/v1/offers/{offerId}` | No | Offer details from the stored search, in the requested currency (`currency`, `adults`, `children`, `infants` as query parameters); a provider that is never stored is asked live from phase 2 | 1 |
 | GET | `/api/v1/flights/{flightId}/seats` | No | Seat map (SkyRoute Air only), routed directly to `skyroute-air` | 3 |
 | POST | `/api/v1/bookings` | Yes | Creates a booking and holds every seat. Requires `Idempotency-Key` | 3 |
 | GET | `/api/v1/bookings` | Yes | Current user's bookings, newest first; failed bookings are not listed | 3 |
@@ -79,8 +79,10 @@ Content-Type: application/json
 The example shows the target system with four providers; the MVP has three (no Duffel).
 
 - `status` is `COMPLETE` when every active provider responded, and `PARTIAL` when at least one failed or was skipped. Provider statuses: `OK`, `TIMEOUT`, `ERROR`, `CIRCUIT_OPEN`, `SKIPPED_QUOTA`.
-- The answer is complete at v1 from phase 1: the comparison fields (`alsoAvailableAt`, `tags`, provider `fromCache`, `approximatePrice`) are optional and stay empty until phase 2 fills them.
-- Converted prices carry `approximatePrice: true`.
+- The answer is complete at v1 from phase 1: the comparison fields (`alsoAvailableAt`, `tags`) are optional and stay empty until phase 2 fills them.
+- Provider `fromCache` is always present: `true` when the offers come from an equal search of the last 30 minutes.
+- Converted prices carry `approximatePrice: true`; it is `false` when the price is the provider's own.
+- `offerId` is opaque: clients send it back as it is and never read it. Offer details answer `410 /problems/offer-unavailable` when the search is no longer stored or was made for other passengers, and `404 /problems/not-found` for an ID this service did not issue.
 - When no provider answers (and not all were skipped for quota), the answer is `503 /problems/no-provider-available`. When all were skipped for quota it is `200`, `PARTIAL`, with no offers.
 - Validation: origin and destination are known IATA codes and differ; departure is not in the past nor more than 330 days ahead; return is not before departure; 1 to 9 passengers with at least 1 adult and no more infants than adults; cabin `ECONOMY`, `PREMIUM_ECONOMY`, `BUSINESS` or `FIRST`; currency `USD`, `EUR` or `COP`. Each invalid field is named in a `400 /problems/validation`.
 
@@ -118,14 +120,15 @@ Idempotency-Key: 6b1f2c9e-...
 | `/problems/unauthorized` | 401 | Gateway | Missing or invalid JWT |
 | `/problems/not-found` | 404 | All | Unknown ID, or another user's booking |
 | `/problems/no-provider-available` | 503 | Search | No provider answered and not all were skipped for quota |
-| `/problems/offer-unavailable` | 410 | Search, providers, bookings | The offer no longer exists at the provider |
+| `/problems/offer-unavailable` | 410 | Search, providers, bookings | The offer no longer exists at the provider, or its search is no longer stored |
+| `/problems/payload-too-large` | 413 | Search | The body of a search is over 16 KB |
 | `/problems/seat-unavailable` | 409 | Providers, bookings | A requested seat is taken; `seats[]` names them |
 | `/problems/invalid-booking-state` | 409 | Bookings | The action is not allowed in the current state |
 | `/problems/payment-in-progress` | 409 | Bookings | Cancel while `PAYMENT_PENDING` |
 | `/problems/hold-expired` | 409 | Bookings | Pay after the hold expired |
 | `/problems/provider-error` | 502 | Providers | The provider failed or answered badly |
 | `/problems/upstream-timeout` | 504 | Gateway | The service behind the route did not answer within the route timeout |
-| `/problems/service-unavailable` | 503 | Gateway | The service behind the route could not be reached |
+| `/problems/service-unavailable` | 503 | Gateway, search | The service behind the route could not be reached or had no free connection; for offer details, the store does not answer |
 
 Every Problem Details answer carries the request's `X-Correlation-Id`, and the gateway's own answers also carry the CORS headers, so the browser can read them.
 

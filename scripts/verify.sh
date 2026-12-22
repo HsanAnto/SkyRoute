@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# End-to-end check of the phase 0 walking skeleton on the local Compose stack (Git Bash or Linux).
+# End-to-end check of the local Compose stack (Git Bash or Linux).
 #
 #   bash scripts/verify.sh
 #
 # Steps: memory limits, start core (healthy within 180 s), start apps and observability (healthy within 5 minutes),
-# happy-path search through the gateway, its trace in Jaeger by correlation ID, failure path with the adapter
+# Redis memory settings, airports, search through the gateway, its trace in Jaeger by correlation ID, the same search
+# from the store and its offer details, counters and recovery after a Redis restart, failure path with the adapter
 # stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
+#
+# In Redis it deletes only the stored results (keys that start with search:) and its own hash quota:VERIFY. The quota
+# counters of the providers are not touched.
 #
 # Environment: VERIFY_SKIP_PREPARE=1 skips building and pulling images before the timed start (CI does both in
 # earlier steps). GATEWAY_URL and JAEGER_URL override the published addresses. Without GATEWAY_URL the gateway
@@ -24,6 +28,7 @@ CORE_BUDGET_S=180
 APPS_BUDGET_S=300
 TRACE_POLL_INTERVAL_S=2
 TRACE_POLL_MAX_S=30
+REDIS_RECOVERY_S=10
 
 FAILURES=0
 WORK_DIR="$(mktemp -d)"
@@ -84,10 +89,26 @@ wait_healthy() {
   done
 }
 
-# POSTs the fixed stub search with the given correlation ID. Sets STATUS, BODY and ECHOED_ID.
+redis_cli() { core exec -T redis redis-cli "$@" | tr -d '\r'; }
+
+# Deletes the stored results; an earlier run leaves them in the volume, and they would hide the adapter.
+clear_stored_results() {
+  redis_cli --scan --pattern 'search:*' | while read -r key; do
+    case "$key" in search:*) redis_cli DEL "$key" </dev/null >/dev/null ;; esac
+  done
+}
+
+# GETs a path of the public API. Sets STATUS and BODY.
+get() {
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 "$GATEWAY_URL$1" || true)"
+  BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
+}
+
+# POSTs a search BOG to MAD with the given correlation ID, the given number of days ahead (30 when absent). Sets
+# STATUS, BODY and ECHOED_ID.
 search() {
   local correlation_id="$1" departure
-  departure="$(date -u -d '+30 days' +%F)"
+  departure="$(date -u -d "+${2:-30} days" +%F)"
   STATUS="$(curl -sS -o "$WORK_DIR/body" -D "$WORK_DIR/headers" -w '%{http_code}' --max-time 10 \
     -H 'Content-Type: application/json' -H "X-Correlation-Id: $correlation_id" \
     --data "{\"origin\":\"BOG\",\"destination\":\"MAD\",\"departureDate\":\"$departure\",\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
@@ -167,15 +188,36 @@ else
   fail "Collector health extension does not answer"
 fi
 
+# ------------------------------------------------------------------------------------------------ Redis settings
+step "Redis memory settings"
+redis_limit="$(redis_cli CONFIG GET maxmemory | tail -n 1)"
+redis_policy="$(redis_cli CONFIG GET maxmemory-policy | tail -n 1)"
+if [ "$redis_limit" = "83886080" ] && [ "$redis_policy" = "volatile-ttl" ]; then
+  pass "Redis keeps at most 80 MB and removes only keys with an expiry"
+else
+  fail "Redis has maxmemory '$redis_limit' and policy '$redis_policy', expected 83886080 and volatile-ttl"
+fi
+clear_stored_results
+
+# ------------------------------------------------------------------------------------------------ airports
+step "Airport suggestions"
+get "/api/v1/airports?query=bog"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"iataCode":"BOG"'; then
+  pass "200 with BOG"
+else
+  fail "expected 200 with BOG, got status $STATUS: $BODY"
+fi
+
 # ------------------------------------------------------------------------------------------------ happy path
-step "Happy path: stub search through the gateway"
+step "Happy path: search through the gateway"
 happy_id="$(new_correlation_id)"
 search "$happy_id"
-offers="$(printf '%s' "$BODY" | { grep -o '"offerId":"stub_' || true; } | wc -l | tr -d ' ')"
-if [ "$STATUS" = "200" ] && [ "$offers" = "2" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"'; then
-  pass "200 with two stub offers (correlation ID $happy_id)"
+offers="$(printf '%s' "$BODY" | { grep -o '"offerId":"' || true; } | wc -l | tr -d ' ')"
+if [ "$STATUS" = "200" ] && [ "$offers" = "2" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
+  && printf '%s' "$BODY" | grep -q '"provider":"IGNAV"' && printf '%s' "$BODY" | grep -q '"fromCache":false'; then
+  pass "200 with two offers of IGNAV, not from the store (correlation ID $happy_id)"
 else
-  fail "expected 200 with two stub offers, got status $STATUS and $offers offers: $BODY"
+  fail "expected 200 with two offers of IGNAV and fromCache false, got status $STATUS and $offers offers: $BODY"
 fi
 if [ "$ECHOED_ID" = "$happy_id" ]; then
   pass "gateway echoed the correlation ID"
@@ -211,11 +253,53 @@ else
   fail "no trace with spans from all three services for correlation.id $happy_id within ${TRACE_POLL_MAX_S} s"
 fi
 
+# ------------------------------------------------------------------------------------------------ stored results
+step "The same search from the store, and its offer details"
+search "$(new_correlation_id)"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"fromCache":true'; then
+  pass "200 from the store"
+else
+  fail "expected 200 with fromCache true, got status $STATUS: $BODY"
+fi
+offer_id="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | head -n 1 | cut -d'"' -f4 || true)"
+get "/api/v1/offers/${offer_id}?currency=EUR&adults=1"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"approximatePrice":true'; then
+  pass "200 with the offer details in EUR"
+else
+  fail "expected 200 with the offer details, got status $STATUS: $BODY"
+fi
+
+# ------------------------------------------------------------------------------------------------ Redis restart
+step "Redis restart: counters stay and searches come back within ${REDIS_RECOVERY_S} s"
+redis_cli HSET quota:VERIFY lifetime 417 >/dev/null
+sleep 2
+core restart redis >/dev/null
+wait_healthy core "$SECONDS" "$CORE_BUDGET_S" "Redis restarted; core" || true
+redis_healthy=$SECONDS
+counter="$(redis_cli HGET quota:VERIFY lifetime)"
+redis_cli DEL quota:VERIFY >/dev/null
+if [ "$counter" = "417" ]; then
+  pass "the counter survived the restart"
+else
+  fail "the counter was 417 before the restart and '$counter' after it"
+fi
+while true; do
+  search "$(new_correlation_id)" 31
+  [ "$STATUS" = "200" ] && break
+  [ $((SECONDS - redis_healthy)) -ge "$REDIS_RECOVERY_S" ] && break
+  sleep 1
+done
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"fromCache":false'; then
+  pass "200 again $((SECONDS - redis_healthy)) s after Redis was healthy"
+else
+  fail "expected 200 with fromCache false within ${REDIS_RECOVERY_S} s, got status $STATUS: $BODY"
+fi
+
 # ------------------------------------------------------------------------------------------------ failure path
-step "Failure path: adapter stopped (the 503 is the expected answer)"
+step "Failure path: adapter stopped, a search that is not stored (the 503 is the expected answer)"
 stack stop provider-ignav >/dev/null
 failure_id="$(new_correlation_id)"
-search "$failure_id"
+search "$failure_id" 32
 if [ "$STATUS" = "503" ] && printf '%s' "$BODY" | grep -q '/problems/no-provider-available'; then
   pass "503 /problems/no-provider-available"
 else
@@ -227,6 +311,7 @@ else
   fail "failure answer echoed '$ECHOED_ID' instead of '$failure_id'"
 fi
 stack start provider-ignav >/dev/null
+wait_healthy stack "$SECONDS" "$CORE_BUDGET_S" "adapter started again; the stack is" || true
 
 # ------------------------------------------------------------------------------------------------ memory use
 step "Container memory use"

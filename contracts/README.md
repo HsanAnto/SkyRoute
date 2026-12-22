@@ -1,13 +1,14 @@
 # Contracts
 
-The only thing SkyRoute services share (ADR 0004, project rule): OpenAPI specs in `openapi/` and JSON Schemas for events in `events/`. A contract is written or changed here before the code that implements it, in the same pull request (project rule: contract first). Adapters and the public API are validated against these files by contract tests in each service (team Testing Posture).
+The only thing SkyRoute services share (ADR 0004, project rule): OpenAPI specs in `openapi/`, schemas of shared configuration files in `config/` and JSON Schemas for events in `events/`. A contract is written or changed here before the code that implements it, in the same pull request (project rule: contract first). Adapters and the public API are validated against these files by contract tests in each service (team Testing Posture).
 
 | File | Contract | Owner | Consumers |
 | --- | --- | --- | --- |
 | `openapi/public-search.yaml` | C1 public search API, plus the C8 gateway answers on `POST /searches` | search-service (U2); gateway answers owned by api-gateway (U1) | frontend |
 | `openapi/provider-internal.yaml` | C2 internal provider contract | search-service (U2) | every provider adapter (implements it), search-service (calls it) |
+| `config/exchange-rates.schema.yaml` | C7 exchange rates, the schema of `infra/config/exchange-rates.yaml` | search-service (U2) | search-service; booking-service in phase 3 |
 
-Later Units add C3 to C7 here.
+Later Units add C3 to C6 here.
 
 ## Shared conventions
 
@@ -43,9 +44,10 @@ Correlation ID rules:
 | `/problems/unauthorized` | 401 | Gateway | Missing or invalid JWT (FR9.2) |
 | `/problems/not-found` | 404 | All | Unknown ID, or another user's booking (FR9.3) |
 | `/problems/no-provider-available` | 503 | C1 | No provider answered and not all were skipped for quota (FR3.4) |
-| `/problems/service-unavailable` | 503 | Gateway (C8) | The routed service cannot be reached |
+| `/problems/payload-too-large` | 413 | C1 (search-service) | The body of `POST /searches` is over 16 KB |
+| `/problems/service-unavailable` | 503 | Gateway (C8), C1 (search-service) | The routed service cannot be reached or has no free connection; on `GET /offers/{offerId}`, the store of search-service does not answer |
 | `/problems/upstream-timeout` | 504 | Gateway (C8) | The routed service did not answer within the route timeout (4 s) |
-| `/problems/offer-unavailable` | 410 | C1, C2, C4 | The offer no longer exists at the provider |
+| `/problems/offer-unavailable` | 410 | C1 (search-service), C2, C4 | C1: the stored search is gone, does not hold the offer, or was made for other passengers. C2, C4: the offer no longer exists at the provider |
 | `/problems/seat-unavailable` | 409 | C2, C4 | A requested seat is taken; `seats[]` names them (FR10.3) |
 | `/problems/invalid-booking-state` | 409 | C4 | The action is not allowed in the current state |
 | `/problems/payment-in-progress` | 409 | C4 | Cancel while `PAYMENT_PENDING` |
@@ -59,5 +61,5 @@ Correlation ID rules:
 | provider adapter to its provider | 2 s | `502 /problems/provider-error` |
 | search-service to a provider adapter (C2) | 3 s | the provider counts as failed; with no provider left, `503 /problems/no-provider-available` |
 | api-gateway to search-service | 4 s | `504 /problems/upstream-timeout` |
-| api-gateway, search-service unreachable | connect failure | `503 /problems/service-unavailable` |
+| api-gateway, search-service unreachable or no free connection | 1 s to connect, 500 ms for a free connection | `503 /problems/service-unavailable` |
 | browser to api-gateway | 10 s | the frontend shows its error state |

@@ -26,17 +26,21 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebExceptionHandler;
 import reactor.core.publisher.Mono;
+import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 
 /**
  * Turns routing failures into RFC 9457 Problem Details owned by the gateway (C8, infrastructure-specification.md):
  *
  * <ul>
  *   <li>the routed service did not answer within the route timeout: {@code 504 /problems/upstream-timeout};
- *   <li>the routed service cannot be reached: {@code 503 /problems/service-unavailable}.
+ *   <li>the routed service cannot be reached, or no connection to it became free in time: {@code 503 /problems/service-unavailable}.
  * </ul>
  *
- * Both answers carry {@code correlationId}, the {@code X-Correlation-Id} header and the CORS headers for the frontend
- * origin. Any other error is left to the default handler. Runs before Spring Boot's default handler (order -1).
+ * On offer details any other routing failure is answered here too, with a plain {@code 500}, because the default
+ * handler would log the address with the offer ID (NFR15.1).
+ *
+ * <p>Every answer carries {@code correlationId}, the {@code X-Correlation-Id} header and the CORS headers for the frontend
+ * origin. Any other error on another path is left to the default handler. Runs before Spring Boot's default handler (order -1).
  */
 @Component
 @Order(-2)
@@ -75,7 +79,8 @@ public class GatewayProblemHandler implements WebExceptionHandler {
             corsProcessor.process(corsConfiguration, exchange);
         }
 
-        byte[] body = answer.toJson(exchange.getRequest().getPath().value(), correlationId.value())
+        byte[] body = answer.toJson(
+                        OfferPath.withoutId(exchange.getRequest().getPath().value()), correlationId.value())
                 .getBytes(StandardCharsets.UTF_8);
         DataBuffer buffer = response.bufferFactory().wrap(body);
         response.getHeaders().setContentLength(body.length);
@@ -83,9 +88,14 @@ public class GatewayProblemHandler implements WebExceptionHandler {
     }
 
     static Optional<Problem> classify(Throwable ex) {
+        if (ex instanceof RoutingFailure failure) {
+            return Optional.of(failure.problem());
+        }
         if (hasCause(ex, ConnectException.class)
                 || hasCause(ex, UnknownHostException.class)
-                || hasCause(ex, NoRouteToHostException.class)) {
+                || hasCause(ex, NoRouteToHostException.class)
+                // The pool's own timeout is also a TimeoutException, so it is checked before the general one below.
+                || hasCause(ex, PoolAcquireTimeoutException.class)) {
             return Optional.of(Problem.SERVICE_UNAVAILABLE);
         }
         if (ex instanceof ResponseStatusException rse) {
@@ -129,17 +139,24 @@ public class GatewayProblemHandler implements WebExceptionHandler {
     private static void logFailure(CorrelationId correlationId, Problem problem, Throwable ex) {
         MDC.put(CorrelationContext.LOG_KEY, correlationId.value());
         try {
+            if (problem == Problem.INTERNAL_ERROR) {
+                // Not an expected failure of the route, so the stack is needed to find the fault.
+                log.error("Routing failed with {} {}", problem.status().value(), problem.type(), ex);
+                return;
+            }
             log.warn(
                     "Routing failed with {} {}: {}",
                     problem.status().value(),
                     problem.type(),
-                    ex.getClass().getSimpleName());
+                    ex instanceof RoutingFailure
+                            ? ex.getMessage()
+                            : ex.getClass().getSimpleName());
         } finally {
             MDC.remove(CorrelationContext.LOG_KEY);
         }
     }
 
-    /** The two Problem types the gateway owns. */
+    /** The Problems the gateway answers with. */
     enum Problem {
         UPSTREAM_TIMEOUT(
                 HttpStatus.GATEWAY_TIMEOUT,
@@ -150,7 +167,12 @@ public class GatewayProblemHandler implements WebExceptionHandler {
                 HttpStatus.SERVICE_UNAVAILABLE,
                 GatewayProblemHandler.SERVICE_UNAVAILABLE,
                 "Service unavailable",
-                "The service cannot be reached.");
+                "The service cannot be reached."),
+        INTERNAL_ERROR(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "about:blank",
+                "Internal Server Error",
+                "The request could not be completed.");
 
         private final HttpStatus status;
         private final String type;

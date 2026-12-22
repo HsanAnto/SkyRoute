@@ -1,15 +1,17 @@
 package com.skyroute.search.domain;
 
+import java.time.LocalDateTime;
+
 /**
- * One flight of a slice (C1 Segment). Times are airport local times such as {@code 2027-03-10T15:35}.
+ * One flight of a slice (C1 Segment).
  *
  * @param carrier IATA carrier code
  * @param carrierName carrier name, optional
  * @param flightNumber flight number including the carrier code
  * @param origin IATA airport code
  * @param destination IATA airport code
- * @param departure local departure time
- * @param arrival local arrival time
+ * @param departure local time of the departure airport
+ * @param arrival local time of the arrival airport; may read earlier than the departure across time zones
  * @param aircraft aircraft type, optional
  */
 public record Segment(
@@ -18,22 +20,22 @@ public record Segment(
         String flightNumber,
         String origin,
         String destination,
-        String departure,
-        String arrival,
+        LocalDateTime departure,
+        LocalDateTime arrival,
         String aircraft) {
 
     public Segment {
-        requireText(carrier, "carrier");
-        requireText(flightNumber, "flightNumber");
-        requireText(origin, "origin");
-        requireText(destination, "destination");
-        requireText(departure, "departure");
-        requireText(arrival, "arrival");
+        if (isBlank(carrier)
+                || isBlank(flightNumber)
+                || isBlank(origin)
+                || isBlank(destination)
+                || departure == null
+                || arrival == null) {
+            throw new InvalidOfferException(LeftOutReason.SEGMENTS);
+        }
     }
 
-    private static void requireText(String value, String name) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(name + " is required");
-        }
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

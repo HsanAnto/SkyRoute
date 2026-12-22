@@ -1,16 +1,21 @@
 package com.skyroute.search.application;
 
-import com.skyroute.search.domain.StubOffer;
-import java.util.List;
+import com.skyroute.search.domain.SearchRequest;
+import java.util.Optional;
 
-/** Port to one provider adapter (C2). Implemented in {@code adapters/out/http}. */
+/** The adapter of one provider. */
 public interface ProviderSearchPort {
 
-    /**
-     * Searches the provider within its time budget.
-     *
-     * @return the provider's offers, possibly empty
-     * @throws ProviderUnavailableException when the provider fails, answers badly or does not answer in time
-     */
-    List<StubOffer> search(StubSearchRequest request);
+    /** Takes one of the places for calls at the same time, without waiting; nothing when all are taken. */
+    Optional<CallPlace> takePlace();
+
+    /** A place for one call. Closing it frees the place. */
+    interface CallPlace extends AutoCloseable {
+
+        /** Calls the provider once, within its time budget. Every failure is an answer, never an exception. */
+        ProviderAnswer search(SearchRequest request, CallAuthorization authorization);
+
+        @Override
+        void close();
+    }
 }
