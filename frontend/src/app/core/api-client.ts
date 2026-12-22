@@ -5,7 +5,7 @@ import { RUNTIME_CONFIG } from './runtime-config';
 
 export const CORRELATION_HEADER = 'X-Correlation-Id';
 
-/** Browser to gateway budget (total time). The gateway answers within 4 s, so this only fires on a lost network. */
+/** Browser to gateway budget (total time). The gateway answers within 5 s, so this only fires on a lost network. */
 export const API_TIMEOUT_MS = 10_000;
 
 /** Creates the correlation ID of one call: a lowercase UUID v4 (C8). Replaceable in tests. */

@@ -1,6 +1,8 @@
 package com.skyroute.ignav.adapters.in.web;
 
-import com.skyroute.ignav.application.ProviderSearchUseCase;
+import com.skyroute.ignav.application.ProviderFailure;
+import com.skyroute.ignav.application.ProviderSearchResult;
+import com.skyroute.ignav.application.SearchFares;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -13,10 +15,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/internal/v1")
 public class ProviderSearchController {
 
-    private final ProviderSearchUseCase searchUseCase;
+    private final SearchFares searchFares;
 
-    public ProviderSearchController(ProviderSearchUseCase searchUseCase) {
-        this.searchUseCase = searchUseCase;
+    public ProviderSearchController(SearchFares searchFares) {
+        this.searchFares = searchFares;
     }
 
     @PostMapping(
@@ -24,6 +26,9 @@ public class ProviderSearchController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ProviderSearchResultDto search(@Valid @RequestBody ProviderSearchRequestDto request) {
-        return ProviderSearchResultDto.from(searchUseCase.search(request.toQuery()));
+        return switch (searchFares.search(request.toQuery())) {
+            case ProviderSearchResult result -> ProviderSearchResultDto.from(result);
+            case ProviderFailure failure -> throw new ProviderErrorException(failure.charged());
+        };
     }
 }

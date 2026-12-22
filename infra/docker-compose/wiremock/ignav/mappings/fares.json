@@ -1,0 +1,211 @@
+{
+  "mappings": [
+    {
+      "name": "One way: two offers for any other request",
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/one-way"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-one-way.json"
+      }
+    },
+    {
+      "name": "Round trip: two offers with their return for any other request",
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/round-trip"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-round-trip.json"
+      }
+    },
+    {
+      "name": "BOG to SCL, one way: the same after 1.5 s, for the 20 searches at once of scripts/measure-search.sh",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/one-way",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "SCL"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 1500,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-one-way.json"
+      }
+    },
+    {
+      "name": "BOG to SCL, round trip: the same after 1.5 s",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/round-trip",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "SCL"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 1500,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-round-trip.json"
+      }
+    },
+    {
+      "name": "BOG to EZE: no itineraries",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/api/fares/(one-way|round-trip)",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "EZE"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-none.json"
+      }
+    },
+    {
+      "name": "BOG to LPB: Ignav has no such route",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/api/fares/(one-way|round-trip)",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "LPB"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "error-route-not-found.json"
+      }
+    },
+    {
+      "name": "BOG to LIM: only itineraries that cannot be used",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/api/fares/(one-way|round-trip)",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "LIM"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-unusable.json"
+      }
+    },
+    {
+      "name": "BOG to GRU: 230 itineraries with identifiers of 2,000 characters, more than are offered",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/api/fares/(one-way|round-trip)",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "GRU"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-many.json",
+        "transformers": [
+          "response-template"
+        ]
+      }
+    }
+  ]
+}

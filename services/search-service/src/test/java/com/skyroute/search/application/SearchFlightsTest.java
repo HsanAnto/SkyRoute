@@ -3,9 +3,12 @@ package com.skyroute.search.application;
 import static com.skyroute.search.domain.TestData.RATES;
 import static com.skyroute.search.domain.TestData.offer;
 import static com.skyroute.search.domain.TestData.rawOffer;
+import static com.skyroute.search.domain.TestData.rawOfferWithToken;
+import static com.skyroute.search.domain.TestData.stored;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.skyroute.search.domain.BookingToken;
 import com.skyroute.search.domain.InvalidRequestException;
 import com.skyroute.search.domain.LeftOutReason;
 import com.skyroute.search.domain.Offer;
@@ -21,7 +24,6 @@ import com.skyroute.search.domain.SearchRequestValidator.Input;
 import com.skyroute.search.domain.SearchResult;
 import com.skyroute.search.domain.SearchStatus;
 import com.skyroute.search.domain.StoredResult;
-import com.skyroute.search.domain.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +47,8 @@ class SearchFlightsTest {
     private static final Input VALID = input("USD");
     private static final ProviderAnswer SIMULATED =
             ProviderAnswer.success(CallResult.SIMULATED, List.of(rawOffer("ign-001", "1000.00", "USD")));
+    private static final ProviderAnswer WITH_TOKEN = ProviderAnswer.success(
+            CallResult.SIMULATED, List.of(rawOfferWithToken("ign-001", "1000.00", "marker-token")));
 
     private final List<String> events = new ArrayList<>();
     private final FakeProvider provider = new FakeProvider();
@@ -56,7 +60,7 @@ class SearchFlightsTest {
 
     @Test
     void aStoredResultAnswersBeforeTheQuotaAndWithoutACall() {
-        results.stored = new StoredResult(TestData.REQUEST.passengers(), List.of(offer("ign-001", "1000.00", "USD")));
+        results.stored = stored(NOW.plusSeconds(60), offer("ign-001", "1000.00", "USD"));
         quota.reachedLimit = QuotaLimit.LIFETIME;
 
         SearchResult result = search.search(VALID);
@@ -75,7 +79,7 @@ class SearchFlightsTest {
     void withoutAStoredResultItReservesCallsSettlesAndStores() {
         SearchResult result = search.search(VALID);
 
-        assertThat(result.searchId()).isEqualTo("search-1");
+        assertThat(result.searchId()).startsWith("id-").isNotEqualTo(results.lastStored.storingId());
         assertThat(result.status()).isEqualTo(SearchStatus.COMPLETE);
         assertThat(result.offers())
                 .extracting(offer -> offer.offerId().providerOfferId())
@@ -87,6 +91,62 @@ class SearchFlightsTest {
         assertThat(provider.authorization).isEqualTo(new Reservation(Provider.IGNAV, QuotaPeriods.at(NOW)));
         assertThat(quota.settled).isEqualTo(provider.authorization);
         assertThat(metrics.cacheReads).containsExactly(CacheRead.MISS);
+    }
+
+    @Test
+    void everyStoringHasItsOwnIdAndKnowsItsEnd() {
+        search.search(VALID);
+        StoredResult first = results.lastStored;
+        search.search(VALID);
+
+        assertThat(first.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(30)));
+        assertThat(results.lastStored.storingId()).isNotEqualTo(first.storingId());
+    }
+
+    @Test
+    void theTokenIsStoredAndTheTravelerOnlySeesThatTheLinkCanBeAskedFor() {
+        provider.answer = WITH_TOKEN;
+
+        Offer shown = search.search(VALID).offers().getFirst();
+
+        assertThat(results.lastStored.offers().getFirst().bookingToken().value())
+                .isEqualTo("marker-token");
+        assertThat(shown.bookingLinkOnRequest()).isTrue();
+        assertThat(shown.toString()).doesNotContain("marker-token");
+
+        results.stored = results.lastStored;
+        assertThat(search.search(VALID).offers().getFirst().bookingLinkOnRequest())
+                .as("from the stored search")
+                .isTrue();
+    }
+
+    @Test
+    void anOfferWithALinkDoesNotOfferToAskForIt() {
+        Offer shown = search.search(VALID).offers().getFirst();
+
+        assertThat(shown.bookingLink()).isNotNull();
+        assertThat(shown.bookingLinkOnRequest()).isFalse();
+    }
+
+    @Test
+    void aSearchThatIsNotStoredOffersNoLinkBecauseAPressWouldAnswerGone() {
+        provider.answer = WITH_TOKEN;
+
+        results.storeFails = true;
+        assertThat(search.search(VALID).offers())
+                .extracting(Offer::bookingLinkOnRequest)
+                .containsExactly(false);
+
+        results.storeFails = false;
+        results.tooLarge = true;
+        assertThat(search.search(VALID).offers())
+                .extracting(Offer::bookingLinkOnRequest)
+                .containsExactly(false);
+
+        search = searchWith(profile(null, 1000));
+        assertThat(search.search(VALID).offers())
+                .extracting(Offer::bookingLinkOnRequest)
+                .containsExactly(false);
     }
 
     @ParameterizedTest
@@ -262,6 +322,7 @@ class SearchFlightsTest {
     private SearchFlights searchWith(ProviderProfile profile) {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         long[] nanos = {0};
+        int[] ids = {0};
         return new SearchFlights(
                 profile,
                 new SearchRequestValidator(Set.of("BOG", "MAD")::contains, clock),
@@ -272,7 +333,7 @@ class SearchFlightsTest {
                 metrics,
                 clock,
                 () -> nanos[0] += 250_000_000L,
-                () -> "search-1");
+                () -> "id-" + ++ids[0]);
     }
 
     private static ProviderProfile profile(Duration cacheDuration, Integer lifetime) {
@@ -306,6 +367,11 @@ class SearchFlightsTest {
                 }
 
                 @Override
+                public LinkLookup bookingLink(BookingToken token, int slices, CallAuthorization given) {
+                    throw new AssertionError("a search never looks a link up");
+                }
+
+                @Override
                 public void close() {
                     events.add("slot closed");
                 }
@@ -319,6 +385,7 @@ class SearchFlightsTest {
         private StoredResult lastStored;
         private boolean down;
         private boolean storeFails;
+        private boolean tooLarge;
 
         @Override
         public Optional<StoredResult> read(Provider provider, String fingerprint) {
@@ -330,13 +397,12 @@ class SearchFlightsTest {
         }
 
         @Override
-        public CompletableFuture<Void> store(
-                Provider provider, String fingerprint, StoredResult result, Duration duration) {
+        public CompletableFuture<Boolean> store(Provider provider, String fingerprint, StoredResult result) {
             events.add("store " + result.offers().size());
             lastStored = result;
             return storeFails
                     ? CompletableFuture.failedFuture(new StoreUnavailableException("down", null))
-                    : CompletableFuture.completedFuture(null);
+                    : CompletableFuture.completedFuture(!tooLarge);
         }
     }
 

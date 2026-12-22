@@ -1,0 +1,24 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u3-provider-ignav",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9", "NFR10", "NFR11", "NFR12", "NFR13", "NFR14", "NFR15", "NFR16", "NFR17"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR1.1, NFR1.2, NFR1.3, NFR1.4, NFR1.5, NFR1.6, NFR1.7" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.1, NFR2.2, NFR2.3" },
+    { "id": "NFR3", "status": "N/A", "target": "no seat holds in this Unit; they arrive with u9-skyroute-air-inventory" },
+    { "id": "NFR4", "status": "OK", "target": "NFR4.1, NFR4.2, NFR4.3, NFR4.4, NFR4.5, NFR4.6, NFR4.7, NFR4.8, NFR4.9" },
+    { "id": "NFR5", "status": "N/A", "target": "no seats in this Unit" },
+    { "id": "NFR6", "status": "N/A", "target": "no bookings or events in this Unit" },
+    { "id": "NFR7", "status": "N/A", "target": "no booking or payment mutations in this Unit" },
+    { "id": "NFR8", "status": "N/A", "target": "every operation of this Unit is public or internal" },
+    { "id": "NFR9", "status": "OK", "target": "NFR9.1, NFR9.2, NFR9.3, NFR9.4, NFR9.5, NFR9.6, NFR9.7, NFR9.8, NFR9.9, NFR9.10, NFR9.11" },
+    { "id": "NFR10", "status": "OK", "target": "NFR10.1, NFR10.2" },
+    { "id": "NFR11", "status": "OK", "target": "NFR11.1, NFR11.2, NFR11.3, NFR11.4, NFR11.5, NFR11.6, NFR11.7, NFR11.8, NFR11.9, NFR11.10, NFR11.11, NFR11.12" },
+    { "id": "NFR12", "status": "OK", "target": "NFR12.1, NFR12.2, NFR12.3, NFR12.4" },
+    { "id": "NFR13", "status": "OK", "target": "NFR13.1, NFR13.2, NFR13.3, NFR13.4, NFR13.5, NFR13.6" },
+    { "id": "NFR14", "status": "N/A", "target": "no user interface in this Unit; the button arrives with u4-search-ui" },
+    { "id": "NFR15", "status": "OK", "target": "NFR15.1, NFR15.2, NFR15.3" },
+    { "id": "NFR16", "status": "OK", "target": "NFR16.1, NFR16.2, NFR16.3, NFR16.4, NFR16.5, NFR16.6, NFR16.7" },
+    { "id": "NFR17", "status": "OK", "target": "NFR17.1, NFR17.2, NFR17.3, NFR17.4, NFR17.5, NFR17.6, NFR17.7, NFR17.8, NFR17.9, NFR17.10, NFR17.11" }
+  ]
+}

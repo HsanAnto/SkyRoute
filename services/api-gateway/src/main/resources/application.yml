@@ -15,7 +15,7 @@ spring:
       server:
         webflux:
           httpclient:
-            # Total-time budget gateway -> search-service is 4 s; the connect timeout (1 s) sits inside it.
+            # For every route without a limit of its own; the connect timeout (1 s) sits inside it.
             connect-timeout: 1000
             response-timeout: 4s
             pool:
@@ -34,7 +34,8 @@ spring:
                 # Only the operations search-service has; each later Unit adds its own paths (NFR9.3).
                 - Path=/api/v1/airports,/api/v1/searches,/api/v1/offers/**
               metadata:
-                response-timeout: 4000
+                # Longer than the longest answer of search-service: a search takes at most 4.8 s (NFR1.10).
+                response-timeout: ${skyroute.gateway.search-service-timeout-ms}
                 connect-timeout: 1000
           # No route matches /internal/**: C2 endpoints are unreachable through the gateway.
 
@@ -45,6 +46,7 @@ server:
 skyroute:
   gateway:
     search-service-url: ${SEARCH_SERVICE_URL:}
+    search-service-timeout-ms: ${SEARCH_SERVICE_TIMEOUT_MS:5000}
     cors:
       allowed-origin: ${FRONTEND_ORIGIN:}
       max-age: 10m

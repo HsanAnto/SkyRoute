@@ -14,7 +14,7 @@ Companion documents: `interaction-spec.md` (components and behavior), `design-sy
 | Several passengers | Passenger list beside the seat map, auto-advance; infants on an adult's lap | Q4, FR3.7, FR10.3 |
 | Date of birth | Three fields: day, month, year | Q5, FR14.1, D3 |
 | Formats | "10 Mar 2027", 24-hour local airport time, "+1"; "USD 1,250.00" | Q6, FR6.1, FR3.6 |
-| Results arrival | One answer per search within 4 s; no streaming in this intent | D1, requirements section 6 |
+| Results arrival | One answer per search within 5 s (corrected in U3); no streaming in this intent | D1, requirements section 6 |
 | Language | English only | team practices |
 
 Shell on every screen (US1.3, FR1.4): header with the SkyRoute logo (link to Search), "My bookings", and "Sign in" or the user menu; skip link "Skip to main content" first; footer "Demo project. Test data only. No real tickets or payments."

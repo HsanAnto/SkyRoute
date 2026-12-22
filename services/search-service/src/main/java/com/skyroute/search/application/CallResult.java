@@ -11,8 +11,8 @@ public enum CallResult {
     SIMULATED,
     /** Connection refused, address not found or connect limit reached: given back, nothing was charged. */
     NEVER_SENT,
-    /** Timeout, lost connection, error answer or answer too large: given back and counted as a failed call. */
+    /** Error answer, or no answer before the time limit or the loss of the connection: given back, one failed call. */
     FAILED,
-    /** A success answer that does not say what the call was: stays counted, because it may have been real. */
+    /** A success answer that does not say what the call was, or was not read whole: stays counted, it may be real. */
     UNCERTAIN
 }

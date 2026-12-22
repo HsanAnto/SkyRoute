@@ -7,6 +7,7 @@ Flight search of SkyRoute. Spring Boot 4 (Web MVC) on Java 25.
 | `GET /api/v1/airports?query=` | Up to 10 airports by code, city or name, from a list in the image |
 | `POST /api/v1/searches` | Checks the search, asks each provider and answers the offers in the requested currency, cheapest first |
 | `GET /api/v1/offers/{offerId}` | One offer of a stored search, in any of the three currencies; no provider is called |
+| `POST /api/v1/offers/{offerId}/booking-link` | The booking link of an offer that has `bookingLinkOnRequest: true`; the provider is asked at most once |
 
 Phase 1 has one provider, Ignav, behind `provider-ignav`. Comparison across providers, retries and the circuit
 breaker arrive in phase 2.
@@ -16,8 +17,14 @@ breaker arrive in phase 2.
 - Before each call the service reserves it in the quota counters, and afterwards it settles the reservation
   ([ADR 0007](../../docs/adr/0007-provider-quotas-in-search-service.md)). When a limit is reached the provider
   shows `SKIPPED_QUOTA`. When Redis cannot be reached no provider is called, because its allowance cannot be checked.
-- A call to the adapter is stopped after 3 s, connect included. When no provider answers, the search answers
-  `503 /problems/no-provider-available`.
+- A search at the adapter is stopped after 4 s and a link lookup after 3.5 s, connect included. When no provider
+  answers, the answer is `503 /problems/no-provider-available`.
+- A link is looked up when it is asked for, because each lookup uses the same allowance as a search. It is reserved and
+  settled in the same counters. At a limit the answer is `503 /problems/provider-paused`.
+- Of many requests for the same offer at once, one calls the provider and the others wait for its answer. The link is
+  kept as long as its search, so asking again needs no call. After a failure the same answer is given for 5 s.
+- When the provider no longer knows the offer, the answer is `410` and the stored search is deleted, so that searching
+  again gives current offers.
 - Prices in another currency are converted with fixed rates and carry `approximatePrice: true`.
 - `X-Correlation-Id` is read (or created), echoed, logged as `correlationId`, added to every span as
   `correlation.id`, Redis included, and forwarded to `provider-ignav` with the W3C trace context.
@@ -59,10 +66,14 @@ On its own, from this folder (needs `provider-ignav` on `http://localhost:8091` 
 | `IGNAV_LIFETIME_TOTAL` | Free Ignav calls in total; Ignav is skipped at 90% of it | `1000` |
 | `IGNAV_DAILY_CAP` | Ignav calls per UTC day | `30` |
 | `IGNAV_FAILED_CALL_CAP` | Failed Ignav calls per UTC day | `30` |
+| `PROVIDER_SEARCH_TIMEOUT_MS` | Total time for one search at the adapter | `4000` |
+| `PROVIDER_LINK_TIMEOUT_MS` | Total time for one link lookup at the adapter | `3500` |
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 
-Fixed in `application.yml`: the 3 s limit per call with a 1 s connect limit inside it, the 30 minutes in the store and
-the 90% cut-off. Each use of Redis is abandoned after 200 ms. A missing or wrong setting stops the start with a message
+Each time limit must be over 1 s, which connecting may take. A search needs at most 0.8 s more than its limit and a link
+1 s more; keep both below `SEARCH_SERVICE_TIMEOUT_MS` of the gateway.
+
+Fixed in `application.yml`: the 1 s to connect, the 30 minutes in the store and the 90% cut-off. Each use of Redis is abandoned after 200 ms. A missing or wrong setting stops the start with a message
 that names it. Logs are ECS JSON on standard output. The service needs no secret.
 
 The airport list is `src/main/resources/airports.tsv`. Its source, license and how to rebuild it are in
@@ -92,6 +103,8 @@ At http://localhost:9090:
 | p95 of the calls to the adapter | `histogram_quantile(0.95, sum by (le, provider) (rate(skyroute_provider_search_seconds_bucket[5m])))` |
 | Allowance used, as a share of the cut-off | `skyroute_quota_used / skyroute_quota_cutoff` |
 | Offers left out, by reason | `sum by (reason) (increase(skyroute_offers_left_out_total[1h]))` |
+| Requests for booking links per minute, by result | `sum by (provider, result) (rate(skyroute_booking_link_presses_total[5m])) * 60` |
+| p95 of the requests for booking links | `histogram_quantile(0.95, sum by (le) (rate(skyroute_booking_link_duration_seconds_bucket[5m])))` |
 | Failed uses of Redis | `sum by (operation) (increase(skyroute_redis_failures_total[5m]))` |
 
 `skyroute_quota_used` has gaps, not zeros, while Redis cannot be read.
@@ -103,7 +116,7 @@ Run them from `infra/docker-compose/` with the stack up.
 ### See or set a counter
 
 The counters of a provider are one hash without expiry: `lifetime`, `month:yyyy-MM`, `day:yyyy-MM-dd` and
-`failed:yyyy-MM-dd`, all in UTC.
+`failed:yyyy-MM-dd`, all in UTC. Searches and link lookups share them.
 
 ```bash
 docker compose exec redis redis-cli HGETALL quota:IGNAV
@@ -113,7 +126,7 @@ docker compose exec redis redis-cli HSET quota:IGNAV lifetime 120
 If the counters were lost, set `lifetime` to the usage Ignav's own dashboard shows **before** real calls are enabled.
 A missing counter counts as 0, which would allow calls that the allowance no longer has.
 
-### Clear only the stored results
+### Clear only the stored results and links
 
 ```bash
 docker compose exec redis sh -c "redis-cli --scan --pattern 'search:*' | xargs -r redis-cli DEL"
@@ -123,12 +136,9 @@ The counters stay. Never use `FLUSHALL` or `FLUSHDB`: they delete the counters t
 
 ### Switch Ignav to real calls
 
-The adapter that understands the real Ignav API arrives with story F1-3; until then keep the stand-in.
-
-1. Check `lifetime` against Ignav's dashboard, as above.
-2. Change the settings of `provider-ignav` (`IGNAV_BASE_URL`, `IGNAV_REAL_API=true`, and `IGNAV_API_KEY` from your shell,
-   never from a file in Git); see its README. Restart it.
-3. Clear the stored results, or simulated offers are shown as real for up to 30 minutes.
+The steps, what each action costs and how to go back are in "Real calls" of `providers/provider-ignav/README.md`. Two of
+them are done here: set `lifetime` from Ignav's dashboard before, and clear the stored results and links after. Without
+the second, simulated offers are shown as real for up to 30 minutes.
 
 When a limit was reached and the adapter goes back to simulated calls, Ignav stays skipped: the service cannot know
 that the next call will be simulated.

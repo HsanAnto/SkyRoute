@@ -17,6 +17,7 @@ public record OfferDto(
         boolean approximatePrice,
         String bookingType,
         String bookingLink,
+        Boolean bookingLinkOnRequest,
         List<SliceDto> slices) {
 
     static OfferDto from(Offer offer) {
@@ -28,6 +29,7 @@ public record OfferDto(
                 offer.approximatePrice(),
                 offer.bookingType().name(),
                 offer.bookingLink() == null ? null : offer.bookingLink().value(),
+                offer.bookingLinkOnRequest() ? Boolean.TRUE : null,
                 offer.slices().stream().map(SliceDto::from).toList());
     }
 

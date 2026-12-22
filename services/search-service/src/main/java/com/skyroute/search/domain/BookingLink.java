@@ -6,7 +6,8 @@ import java.util.Optional;
 
 /**
  * Address of the provider's booking page. Only an absolute {@code https} address with a host and without user
- * information exists as a link, so that a provider cannot place a script address on the page (NFR9.6).
+ * information exists as a link, so that a provider cannot place a script address on the page (NFR9.6). Its text form
+ * hides it, because a link can identify the traveler's search (NFR15.1).
  *
  * @param value the address as the provider sent it
  */
@@ -33,5 +34,10 @@ public record BookingLink(String value) {
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    @Override
+    public String toString() {
+        return "[hidden]";
     }
 }

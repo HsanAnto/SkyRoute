@@ -66,8 +66,8 @@ components:
       Validates the search request (airports, dates up to 330 days ahead, passenger rules, cabin,
       currency USD, EUR or COP). Before calling a provider it checks that provider's lifetime,
       monthly and daily quota counters and skips it with SKIPPED_QUOTA at 90 percent or at the
-      daily cap. Calls active providers in parallel with a 3 s budget each and one retry only
-      after a fast failure, inside an overall 4 s deadline; a circuit breaker per provider.
+      daily cap. Calls active providers in parallel with a 4 s budget each and one retry only
+      after a fast failure, inside the gateway's 5 s; a circuit breaker per provider.
       Serves Ignav and SerpApi from a 30-minute cache keyed by provider, route, dates, passenger
       counts, cabin and currency; never caches SkyRoute Air. Counts only successful real calls.
       Converts prices to the requested currency with the fixed rates and marks them approximate,
@@ -115,7 +115,8 @@ components:
     behaviour: >
       Anti-corruption layer for Ignav. Calls WireMock in the local and test profiles unless real
       calls are switched on, reports in every answer whether the call was real, returns offers in
-      Ignav's own currency with the provider's booking link, and maps Ignav errors to the contract's
+      Ignav's own currency with a booking token, looks up the booking link in a separate operation,
+      and maps Ignav errors to the contract's
       error kinds. Reads its API key only from the environment.
     responsibilities:
       - Request and response mapping for Ignav

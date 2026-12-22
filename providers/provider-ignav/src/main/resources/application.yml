@@ -1,5 +1,5 @@
-# provider-ignav (phase 0 stub against the WireMock stand-in): settings shared by every profile.
-# Profile files: application-local.yml, application-test.yml, application-aws.yml (phase 5 placeholder).
+# provider-ignav: settings shared by every profile. Profile files: application-local.yml, application-test.yml,
+# application-aws.yml (phase 5 placeholder).
 spring:
   application:
     name: provider-ignav
@@ -7,6 +7,12 @@ spring:
     default: local
   main:
     banner-mode: off
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    # Requests running at shutdown get this long to end; Compose waits 10 s before it kills the container (NFR13.4).
+    timeout-per-shutdown-phase: 5s
   mvc:
     problemdetails:
       enabled: true
@@ -17,15 +23,19 @@ server:
 
 skyroute:
   ignav:
-    base-url: ${IGNAV_BASE_URL:}
-    search-path: ${IGNAV_SEARCH_PATH:/v1/flights/search}
-    api-key-header: ${IGNAV_API_KEY_HEADER:X-Api-Key}
-    # Never set here: read only from the IGNAV_API_KEY environment variable. Not needed in phase 0.
-    api-key: ${IGNAV_API_KEY:}
-    # true only when base-url points at the real Ignav API (phase 1); the stand-in answers realCall=false.
+    # The only switch for real calls: exactly "true" turns them on. Ignav's address, its paths and the name of the
+    # key header are fixed in the code, so no setting can send the key to another place.
     real-api: ${IGNAV_REAL_API:false}
-    # Total time for one call to Ignav, connect included; connect alone gets 1 s.
-    timeout: 2s
+    # Address of the stand-in, used only while real calls are off.
+    base-url: ${IGNAV_BASE_URL:}
+    # Never set here: read only from the environment, and used only for real calls.
+    api-key: ${IGNAV_API_KEY:}
+    # Whether fares and booking links of travel agencies are used besides those of airlines.
+    include-agencies: ${IGNAV_INCLUDE_AGENCIES:false}
+    # Total time for one call to Ignav, connect and reading included; connect alone gets 1 s. search-service waits
+    # 300 ms longer for each of the two.
+    search-timeout: ${IGNAV_SEARCH_TIMEOUT_MS:3700}ms
+    link-timeout: ${IGNAV_LINK_TIMEOUT_MS:3200}ms
     connect-timeout: 1s
 
 management:
@@ -42,6 +52,11 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+  # Prometheus reads the metrics; without this, Spring Boot would also try to push them to the Collector every minute.
+  otlp:
+    metrics:
+      export:
+        enabled: false
   opentelemetry:
     tracing:
       export:

@@ -13,6 +13,7 @@ Changes: additive changes (a new optional field, a new operation, a new enum val
 | GET | `/api/v1/airports?query=bog` | No | Airport autocomplete: up to 10 airports; queries under 2 characters return an empty list | 1 |
 | POST | `/api/v1/searches` | No | Runs a search and returns unified offers | 0 (stub), 1 |
 | GET | `/api/v1/offers/{offerId}` | No | Offer details from the stored search, in the requested currency (`currency`, `adults`, `children`, `infants` as query parameters); a provider that is never stored is asked live from phase 2 | 1 |
+| POST | `/api/v1/offers/{offerId}/booking-link` | No | The booking link of a `REDIRECT` offer, looked up when it is asked for; a second request needs no provider call | 1 |
 | GET | `/api/v1/flights/{flightId}/seats` | No | Seat map (SkyRoute Air only), routed directly to `skyroute-air` | 3 |
 | POST | `/api/v1/bookings` | Yes | Creates a booking and holds every seat. Requires `Idempotency-Key` | 3 |
 | GET | `/api/v1/bookings` | Yes | Current user's bookings, newest first; failed bookings are not listed | 3 |
@@ -23,7 +24,7 @@ Changes: additive changes (a new optional field, a new operation, a new enum val
 | DELETE | `/api/v1/me/personal-data` | Yes | Removes passenger names, birth dates and the contact email from the traveler's bookings (trim candidate) | 3 |
 | GET / POST / DELETE | `/api/v1/price-alerts` | Yes | Price alerts | 4 |
 
-"Book on..." uses the booking link returned with the search results; there is no booking-link endpoint, so no extra provider call is made.
+"Book on..." uses the `bookingLink` of the offer when it has one. An offer with `bookingLinkOnRequest: true` gets it from the booking-link operation, which answers `{ "available": true, "bookingLink": "https://..." }` or `{ "available": false }` and makes at most one provider call for each offer, under the provider's quota.
 
 ### Example: search
 
@@ -119,16 +120,17 @@ Idempotency-Key: 6b1f2c9e-...
 | `/problems/idempotency-key-reused` | 422 | Bookings, payments | Same key, different body |
 | `/problems/unauthorized` | 401 | Gateway | Missing or invalid JWT |
 | `/problems/not-found` | 404 | All | Unknown ID, or another user's booking |
-| `/problems/no-provider-available` | 503 | Search | No provider answered and not all were skipped for quota |
+| `/problems/no-provider-available` | 503 | Search | No provider answered and not all were skipped for quota; for a booking link, the lookup failed |
+| `/problems/provider-paused` | 503 | Search | A booking link was asked for and its provider reached a usage limit |
 | `/problems/offer-unavailable` | 410 | Search, providers, bookings | The offer no longer exists at the provider, or its search is no longer stored |
-| `/problems/payload-too-large` | 413 | Search | The body of a search is over 16 KB |
+| `/problems/payload-too-large` | 413 | Search | The body of a request is over 16 KB |
 | `/problems/seat-unavailable` | 409 | Providers, bookings | A requested seat is taken; `seats[]` names them |
 | `/problems/invalid-booking-state` | 409 | Bookings | The action is not allowed in the current state |
 | `/problems/payment-in-progress` | 409 | Bookings | Cancel while `PAYMENT_PENDING` |
 | `/problems/hold-expired` | 409 | Bookings | Pay after the hold expired |
 | `/problems/provider-error` | 502 | Providers | The provider failed or answered badly |
 | `/problems/upstream-timeout` | 504 | Gateway | The service behind the route did not answer within the route timeout |
-| `/problems/service-unavailable` | 503 | Gateway, search | The service behind the route could not be reached or had no free connection; for offer details, the store does not answer |
+| `/problems/service-unavailable` | 503 | Gateway, search | The service behind the route could not be reached or had no free connection; for offer details and booking links, the store does not answer |
 
 Every Problem Details answer carries the request's `X-Correlation-Id`, and the gateway's own answers also carry the CORS headers, so the browser can read them.
 
@@ -147,13 +149,14 @@ Every adapter (`provider-*` and `skyroute-air`) exposes:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. Called by `search-service` with a 3 s budget |
+| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. Called by `search-service` with a 4 s budget |
+| POST | `/internal/v1/offers/booking-link` | For adapters whose offers have a `bookingToken` and no link: looks up the link of one offer with at most one provider call. Called by `search-service` with a 3.5 s budget |
 | GET | `/internal/v1/offers/{providerOfferId}` | Re-checks price and availability |
 | POST | `/internal/v1/holds` | `DIRECT` providers only: holds every seat of a booking, all or nothing. Idempotent by booking ID |
 | DELETE | `/internal/v1/holds/{holdId}` | Releases the hold (compensation). Idempotent; releasing a released or expired hold answers `204` |
 | POST | `/internal/v1/holds/{holdId}/confirm` | Tickets the booking and returns the 6-character record locator (PNR). Idempotent |
 
-Internal endpoints are not routed by the gateway; they are reachable only on the Compose network (or the VPC). The MVP has no booking-link endpoint (the link comes with the search results) and no provider health endpoint (provider status comes with each search answer and from metrics).
+Internal endpoints are not routed by the gateway; they are reachable only on the Compose network (or the VPC). The MVP has no provider health endpoint (provider status comes with each search answer and from metrics).
 
 ## Internal payment API (phase 3)
 

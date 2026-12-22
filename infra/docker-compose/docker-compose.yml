@@ -4,7 +4,7 @@
 #   docker compose --profile apps up -d                               core + WireMock Ignav stand-in, services, frontend
 #   docker compose --profile apps --profile observability up -d       everything
 #
-# Every image is pinned, every container has a memory limit (sum 4,736 MB, checked under 8,192 MB by
+# Every image is pinned, every container has a memory limit (sum 4,864 MB, checked under 8,192 MB by
 # scripts/verify.sh), and every published port is bound to 127.0.0.1. Values come from .env when present
 # (copy .env.example); the defaults below are local-only.
 
@@ -113,12 +113,23 @@ services:
   ignav-wiremock:
     image: wiremock/wiremock:3.13.3
     profiles: [apps]
-    # By default it answers about 19 requests at once; the 20 searches of scripts/measure-search.sh need more.
-    command: ["--port", "8080", "--disable-banner", "--container-threads", "50"]
+    # By default it answers about 19 requests at once; the 20 searches of scripts/measure-search.sh need more. The same
+    # 20 can ask for answers of almost 5 MB: it keeps no copy of them, neither in a journal nor for its log.
+    command:
+      - --port
+      - "8080"
+      - --disable-banner
+      - --container-threads
+      - "50"
+      - --no-request-journal
+      - --logged-response-body-size-limit
+      - "1024"
+    environment:
+      JAVA_OPTS: -XX:MaxRAMPercentage=75
     volumes:
       - ./wiremock/ignav/mappings:/home/wiremock/mappings:ro
       - ./wiremock/ignav/__files:/home/wiremock/__files:ro
-    mem_limit: 256m
+    mem_limit: 384m
     restart: unless-stopped
     healthcheck:
       test:
@@ -138,8 +149,16 @@ services:
     profiles: [apps]
     environment:
       SPRING_PROFILES_ACTIVE: local
+      # The stand-in; ignored while real calls are on, because Ignav's own address is fixed in the code.
       IGNAV_BASE_URL: http://ignav-wiremock:8080
-      IGNAV_REAL_API: "false"
+      # The only switch for real calls, which use the free allowance: providers/provider-ignav/README.md says how.
+      IGNAV_REAL_API: ${IGNAV_REAL_API:-false}
+      # No other container receives the key. `docker compose config` prints it.
+      IGNAV_API_KEY: ${IGNAV_API_KEY:-}
+      IGNAV_INCLUDE_AGENCIES: ${IGNAV_INCLUDE_AGENCIES:-false}
+      # Each time limit is shorter than the one of its caller; scripts/verify.sh checks it.
+      IGNAV_SEARCH_TIMEOUT_MS: ${IGNAV_SEARCH_TIMEOUT_MS:-3700}
+      IGNAV_LINK_TIMEOUT_MS: ${IGNAV_LINK_TIMEOUT_MS:-3200}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:
       ignav-wiremock:
@@ -162,6 +181,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       PROVIDER_IGNAV_URL: http://provider-ignav:8091
+      PROVIDER_SEARCH_TIMEOUT_MS: ${PROVIDER_SEARCH_TIMEOUT_MS:-4000}
+      PROVIDER_LINK_TIMEOUT_MS: ${PROVIDER_LINK_TIMEOUT_MS:-3500}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       REDIS_HOST: redis
       REDIS_PORT: "6379"
@@ -195,6 +216,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       SEARCH_SERVICE_URL: http://search-service:8081
+      SEARCH_SERVICE_TIMEOUT_MS: ${SEARCH_SERVICE_TIMEOUT_MS:-5000}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:

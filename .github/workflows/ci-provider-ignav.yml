@@ -26,13 +26,14 @@ jobs:
         with:
           fetch-depth: 0
       - id: diff
-        name: Did the adapter, the contracts or this workflow change?
+        name: Did the adapter, the contracts, the stand-in answers or this workflow change?
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
-          # The adapter lives in providers/provider-ignav/ (repository layout in docs/09-conventions.md).
-          PATTERN: '^(providers/provider-ignav/|contracts/|\.github/workflows/ci-provider-ignav\.yml$)'
+          # The adapter lives in providers/provider-ignav/ (repository layout in docs/09-conventions.md). Its tests load the
+          # answers of the stand-in from infra/.
+          PATTERN: '^(providers/provider-ignav/|contracts/|infra/docker-compose/wiremock/ignav/|\.github/workflows/ci-provider-ignav\.yml$)'
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then

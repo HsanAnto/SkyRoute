@@ -49,7 +49,8 @@ public class GetOffer {
                         id.provider(),
                         id.searchFingerprint(),
                         view.currency(),
-                        new PriceConverter(rates.rates())))
+                        new PriceConverter(rates.rates()),
+                        true))
                 .orElseThrow(OfferGoneException::new);
     }
 }

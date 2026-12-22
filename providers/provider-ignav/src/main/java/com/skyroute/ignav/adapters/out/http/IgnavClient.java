@@ -1,119 +1,189 @@
 package com.skyroute.ignav.adapters.out.http;
 
-import com.skyroute.ignav.application.IgnavSearchPort;
-import com.skyroute.ignav.application.IgnavUnavailableException;
+import com.skyroute.ignav.application.IgnavAnswer;
+import com.skyroute.ignav.application.IgnavCode;
+import com.skyroute.ignav.application.IgnavPort;
+import com.skyroute.ignav.application.LinkOptions;
 import com.skyroute.ignav.application.ProviderSearchQuery;
-import com.skyroute.ignav.domain.IgnavFlight;
-import com.skyroute.ignav.domain.IgnavLeg;
-import com.skyroute.ignav.domain.IgnavPrice;
-import java.net.URI;
+import com.skyroute.ignav.domain.BookingToken;
+import com.skyroute.ignav.domain.IgnavTarget;
+import com.skyroute.ignav.domain.Itinerary;
+import io.github.resilience4j.timelimiter.TimeLimiter;
+import io.github.resilience4j.timelimiter.TimeLimiterConfig;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
- * Calls the Ignav search API (in phase 0 its WireMock stand-in) with a 2 s total-time budget, connect included (1 s
- * for connect alone), so the adapter's own answer stays inside search-service's 3 s budget. The API key header is
- * sent only when a key is configured; phase 0 needs none (NFR9.3).
+ * Calls Ignav or its stand-in: one call for each request, never repeated and never redirected, because each real call
+ * uses the allowance (BR1.4). The paths and the name of the key header are fixed here, so no setting can send the key
+ * to another place. The whole call, reading included, runs on its own virtual thread and is cancelled when its time is
+ * over (NFR1.1, NFR1.4). This class is one of the two places where phase 2 can add the retry and the circuit breaker.
  */
-public class IgnavClient implements IgnavSearchPort {
+public class IgnavClient implements IgnavPort {
+
+    static final String ONE_WAY_PATH = "/api/fares/one-way";
+    static final String ROUND_TRIP_PATH = "/api/fares/round-trip";
+    static final String LINKS_PATH = "/api/fares/booking-links";
+    static final String KEY_HEADER = "X-Api-Key";
+    static final int MAX_ANSWER_BYTES = 5 * 1024 * 1024;
+    static final int MAX_ERROR_BYTES = 16 * 1024;
+
+    private static final Logger log = LoggerFactory.getLogger(IgnavClient.class);
 
     private final RestClient restClient;
-    private final String searchPath;
+    private final boolean realCall;
+    private final boolean includeAgencies;
+    private final TimeLimiter searchLimit;
+    private final TimeLimiter linkLimit;
+    private final ExecutorService executor;
 
     /**
-     * @param builder the instrumented builder (client spans)
-     * @param baseUrl Ignav base URL
-     * @param searchPath path of the search operation
-     * @param apiKeyHeader name of the key header
-     * @param apiKey the key, or {@code null}/blank when none is configured
-     * @param timeout total time for one call, connect included
-     * @param connectTimeout connect time inside {@code timeout}
+     * @param includeAgencies whether Ignav may also answer fares and links of travel agencies
+     * @param searchTimeout longest time for a whole search
+     * @param linkTimeout longest time for a whole link lookup
+     * @param connectTimeout longest time to connect, inside the other two
+     * @param executor must carry the log context and the current span to the thread of the call
      */
     public IgnavClient(
-            RestClient.Builder builder,
-            URI baseUrl,
-            String searchPath,
-            String apiKeyHeader,
-            String apiKey,
-            Duration timeout,
-            Duration connectTimeout) {
+            IgnavTarget target,
+            boolean includeAgencies,
+            Duration searchTimeout,
+            Duration linkTimeout,
+            Duration connectTimeout,
+            ExecutorService executor) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .version(HttpClient.Version.HTTP_1_1)
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        // The JDK request timeout runs from sending the request until the response arrives, connect included.
-        requestFactory.setReadTimeout(timeout);
-        RestClient.Builder configured =
-                builder.clone().baseUrl(baseUrl.toString()).requestFactory(requestFactory);
-        if (apiKey != null && !apiKey.isBlank()) {
-            configured = configured.defaultHeader(apiKeyHeader, apiKey);
+        // A second guard; the time limiters are the ones that count.
+        requestFactory.setReadTimeout(searchTimeout.compareTo(linkTimeout) > 0 ? searchTimeout : linkTimeout);
+        // Not the application's builder: that one adds trace headers, and Ignav gets none of ours (NFR11.2).
+        RestClient.Builder builder =
+                RestClient.builder().baseUrl(target.address().toString()).requestFactory(requestFactory);
+        if (target.apiKey() != null) {
+            builder.defaultHeader(KEY_HEADER, target.apiKey().value());
         }
-        this.restClient = configured.build();
-        this.searchPath = searchPath;
+        this.restClient = builder.build();
+        this.realCall = target.realCall();
+        this.includeAgencies = includeAgencies;
+        this.searchLimit = limiter("ignav-search", searchTimeout);
+        this.linkLimit = limiter("ignav-link", linkTimeout);
+        this.executor = executor;
+    }
+
+    private static TimeLimiter limiter(String name, Duration timeout) {
+        return TimeLimiter.of(
+                name,
+                TimeLimiterConfig.custom()
+                        .timeoutDuration(timeout)
+                        .cancelRunningFuture(true)
+                        .build());
     }
 
     @Override
-    public List<IgnavFlight> search(ProviderSearchQuery query) {
-        IgnavApi.SearchResponse response;
+    public <T> IgnavAnswer<List<T>> search(ProviderSearchQuery query, Function<Itinerary, T> map) {
+        return call(
+                searchLimit,
+                query.returnDate() == null ? ONE_WAY_PATH : ROUND_TRIP_PATH,
+                IgnavRequests.FareRequest.of(query, includeAgencies),
+                body -> IgnavAnswers.itineraries(body, map));
+    }
+
+    @Override
+    public IgnavAnswer<LinkOptions> bookingLinks(BookingToken token) {
+        return call(
+                linkLimit,
+                LINKS_PATH,
+                IgnavRequests.LinksRequest.of(token, includeAgencies),
+                IgnavAnswers::linkOptions);
+    }
+
+    private interface BodyReader<T> {
+        T read(InputStream body) throws IOException;
+    }
+
+    @SuppressWarnings("java:S2221") // every failure must become an answer, so that a charged call is reported
+    private <T> IgnavAnswer<T> call(TimeLimiter limit, String path, Object request, BodyReader<T> reader) {
+        AtomicInteger status = new AtomicInteger(); // 0 until a status arrives
         try {
-            response = restClient
-                    .post()
-                    .uri(searchPath)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .body(toRequest(query))
-                    .retrieve()
-                    .body(IgnavApi.SearchResponse.class);
-        } catch (RestClientException e) {
-            throw new IgnavUnavailableException(describe(e), e);
+            return limit.executeFutureSupplier(() -> executor.submit(() -> exchange(path, request, reader, status)));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return broken(e, status.get());
+        } catch (Exception e) {
+            return broken(e, status.get());
         }
-        if (response == null || response.flights() == null) {
-            throw new IgnavUnavailableException("answer without flights", null);
+    }
+
+    private <T> IgnavAnswer<T> exchange(String path, Object request, BodyReader<T> reader, AtomicInteger status) {
+        return restClient
+                .post()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange((sent, response) -> {
+                    status.set(response.getStatusCode().value());
+                    return read(response, reader);
+                });
+    }
+
+    private <T> IgnavAnswer<T> read(ClientHttpResponse response, BodyReader<T> reader) throws IOException {
+        // Closing the body here ends the connection, so the rest of a too large answer is not read.
+        try (InputStream body = response.getBody()) {
+            if (response.getStatusCode().is2xxSuccessful()) {
+                return IgnavAnswer.content(realCall, reader.read(new LimitedInputStream(body, MAX_ANSWER_BYTES)));
+            }
+            return IgnavAnswer.error(
+                    realCall, response.getStatusCode().value(), IgnavAnswers.code(body.readNBytes(MAX_ERROR_BYTES)));
         }
-        return response.flights().stream().map(IgnavClient::toFlight).toList();
     }
 
-    private static String describe(RestClientException e) {
-        return e.getClass().getSimpleName();
+    /**
+     * The answer of a call that did not end well. What matters first is whether a status arrived: after a success
+     * status the call is charged, whatever happened to its content (NFR17.8).
+     */
+    private <T> IgnavAnswer<T> broken(Exception failure, int status) {
+        // Only the kind of failure: its text could repeat a part of the answer.
+        log.debug("Call to Ignav ended with {}", failure.getClass().getName());
+        if (status >= 200 && status < 300) {
+            return IgnavAnswer.unreadable(realCall);
+        }
+        if (status != 0) {
+            return IgnavAnswer.error(realCall, status, IgnavCode.UNKNOWN);
+        }
+        if (hasCause(failure, HttpConnectTimeoutException.class)) {
+            return IgnavAnswer.unreachable(realCall); // also a kind of timeout, but nothing was sent
+        }
+        if (hasCause(failure, TimeoutException.class) || hasCause(failure, HttpTimeoutException.class)) {
+            return IgnavAnswer.timeout(realCall);
+        }
+        return IgnavAnswer.unreachable(realCall);
     }
 
-    private static IgnavApi.SearchRequest toRequest(ProviderSearchQuery query) {
-        return new IgnavApi.SearchRequest(
-                query.origin(),
-                query.destination(),
-                query.departureDate().toString(),
-                query.returnDate() == null ? null : query.returnDate().toString(),
-                query.adults(),
-                query.children(),
-                query.infants(),
-                query.cabin(),
-                query.preferredCurrency());
-    }
-
-    private static IgnavFlight toFlight(IgnavApi.Flight flight) {
-        IgnavPrice price = flight.price() == null
-                ? null
-                : new IgnavPrice(flight.price().total(), flight.price().currency());
-        List<IgnavLeg> legs = flight.legs() == null
-                ? List.of()
-                : flight.legs().stream()
-                        .map(leg -> new IgnavLeg(
-                                leg.airline(),
-                                leg.airlineName(),
-                                leg.flightNumber(),
-                                leg.from(),
-                                leg.to(),
-                                leg.departure(),
-                                leg.arrival(),
-                                leg.aircraft()))
-                        .toList();
-        int duration = flight.durationMinutes() == null ? 0 : flight.durationMinutes();
-        return new IgnavFlight(flight.id(), price, flight.deepLink(), duration, legs);
+    private static boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (type.isInstance(current)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

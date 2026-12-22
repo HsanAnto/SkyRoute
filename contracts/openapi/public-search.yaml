@@ -72,7 +72,7 @@ paths:
         '504':
           description: >-
             Problem Details `/problems/upstream-timeout` from api-gateway when search-service did not
-            answer within the route timeout of 4 s (C8).
+            answer within the route timeout of 5 s (C8).
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -130,6 +130,67 @@ paths:
           description: >-
             Problem Details `/problems/service-unavailable`, from search-service when its store does not
             answer, or from api-gateway when search-service cannot be reached (C8).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /offers/{offerId}/booking-link:
+    post:
+      summary: Ask for the booking link of an offer with `bookingLinkOnRequest` (FR4.6, FR7.1)
+      description: >-
+        Has no request body; a body is ignored. The first request for an offer may make one provider call,
+        counted against the same limits as searches. While the search is stored, later requests answer the
+        same link with no call, and requests at the same time share one call. After a failure, a new
+        request may make another call.
+      operationId: requestBookingLink
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: offerId
+          in: path
+          required: true
+          description: The opaque offerId of a search answer; anything else answers 404
+          schema: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: The link, or `available` false when the provider has no suitable one
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingLink' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410':
+          description: >-
+            Problem Details `/problems/offer-unavailable` when the search is no longer stored, does not
+            hold this offer, or the provider no longer knows the offer.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '413':
+          description: Problem Details `/problems/payload-too-large` when a body over 16 KB is sent
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: >-
+            Problem Details. `/problems/provider-paused` when the provider reached one of its usage limits;
+            `/problems/no-provider-available` when the lookup failed; `/problems/service-unavailable` from
+            search-service when its store does not answer, or from api-gateway when search-service cannot
+            be reached (C8).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '504':
+          description: >-
+            Problem Details `/problems/upstream-timeout` from api-gateway when search-service did not
+            answer within the route timeout of 5 s (C8).
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -279,7 +340,8 @@ components:
           description: in the requested currency; the total for all passengers, infants included, and all slices
         approximatePrice: { type: boolean, description: true when the price was converted with the fixed rates (FR3.6) }
         bookingType: { type: string, enum: [REDIRECT, DIRECT] }
-        bookingLink: { type: string, format: uri, description: 'REDIRECT offers only, always https; absent means "Link unavailable" (FR4.6)' }
+        bookingLink: { type: string, format: uri, description: 'REDIRECT offers only, always https; when this and bookingLinkOnRequest are absent, "Link unavailable" (FR4.6)' }
+        bookingLinkOnRequest: { type: boolean, const: true, description: 'REDIRECT offers only; the link is asked for with POST /offers/{offerId}/booking-link. Absent when it is not' }
         alsoAvailableAt:
           type: array
           description: phase 2 field, optional (FR6.7)
@@ -302,3 +364,12 @@ components:
             carryOn: { type: integer }
             checked: { type: integer }
         bookableForPassengers: { type: integer, description: present only if the FR10.5 trim is applied (1) }
+    BookingLink:
+      type: object
+      required: [available]
+      properties:
+        available: { type: boolean }
+        bookingLink: { type: string, format: uri, maxLength: 2048, pattern: '^https://', description: present exactly when available is true }
+      if: { properties: { available: { const: true } } }
+      then: { required: [bookingLink] }
+      else: { properties: { bookingLink: false } }

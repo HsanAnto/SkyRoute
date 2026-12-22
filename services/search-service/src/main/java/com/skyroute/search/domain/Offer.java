@@ -14,6 +14,7 @@ import java.util.List;
  * @param approximatePrice true only when the price was converted
  * @param bookingType where it is booked
  * @param bookingLink the provider's booking page, or {@code null}
+ * @param bookingLinkOnRequest true when there is no link and it can be asked for
  * @param slices one or two directions
  */
 public record Offer(
@@ -24,6 +25,7 @@ public record Offer(
         boolean approximatePrice,
         BookingType bookingType,
         BookingLink bookingLink,
+        boolean bookingLinkOnRequest,
         List<Slice> slices) {
 
     /** By shown price, then local departure, then offer ID, so that the same input gives the same order (BR3.5). */
@@ -32,13 +34,18 @@ public record Offer(
             .thenComparing(Offer::departure)
             .thenComparing(offer -> offer.offerId().text());
 
-    /** Prices a provider's offer in the requested currency and gives it its public identity. */
+    /**
+     * Prices a provider's offer in the requested currency and gives it its public identity.
+     *
+     * @param stored whether its search is stored; without it nobody can ask for the link later (BR5.1)
+     */
     public static Offer show(
             ProviderOffer offer,
             Provider provider,
             String searchFingerprint,
             Currency currency,
-            PriceConverter converter) {
+            PriceConverter converter,
+            boolean stored) {
         PriceConverter.ShownPrice shown = converter.convert(offer.price(), currency);
         return new Offer(
                 new OfferId(provider, offer.providerOfferId(), searchFingerprint),
@@ -48,6 +55,7 @@ public record Offer(
                 shown.approximate(),
                 offer.bookingType(),
                 offer.bookingLink(),
+                stored && offer.linkOnRequest(),
                 offer.slices());
     }
 

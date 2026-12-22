@@ -223,7 +223,7 @@ servers: [ { url: /internal/v1 } ]
 paths:
   /offers/search:
     post:
-      summary: Search this provider (called by SearchService with a 3 s budget)
+      summary: Search this provider (called by SearchService with a 4 s budget)
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/ProviderSearchRequest' } } }
       responses:
@@ -723,6 +723,16 @@ Rates are decimal strings, read into `BigDecimal`; results are rounded half-even
 | C4 | Exact retry budget of ticketing against the hold: a payment approved in the last seconds before `heldUntil` may leave no time for the two retries; it then fails as `TICKETING_FAILED` with a refund (accepted by Q4) | None (behavior defined); revisited in U11 Functional Design |
 | C1 | Which Ignav and SerpApi fields map to `carrierName` and `aircraft` depends on their responses | U3, U5 (mapping only) |
 
+## Later corrections
+
+Made in U3, because Ignav gives no booking link with its search. The files in `contracts/openapi/` are the source of truth.
+
+| Contract | Correction |
+| --- | --- |
+| C1 | New `POST /offers/{offerId}/booking-link`; `Offer` may carry `bookingLinkOnRequest: true`, and an absent `bookingLink` means "Link unavailable" only when that is absent too; new problem `/problems/provider-paused` |
+| C2 | New `POST /offers/booking-link`; `ProviderOffer` may carry `bookingToken`; the `502` problem may carry `realCall: true` |
+| C8 | The gateway waits 5 s for `search-service` instead of 4 s, and `search-service` 4 s for each provider instead of 3 s |
+
 ## Documentation update list (end of Inception)
 
-`docs/04-api-contracts.md`: booking request without document number or phone and with seats per flight; `payment.*` events moved to phase 4; `POST /offers/{id}/booking-link` and `GET /internal/v1/health/provider` removed from the MVP; new problem types; the price-confirmation and personal-data operations; currencies limited to USD, EUR and COP.
+`docs/04-api-contracts.md`: booking request without document number or phone and with seats per flight; `payment.*` events moved to phase 4; `GET /internal/v1/health/provider` removed from the MVP; `POST /offers/{id}/booking-link` was removed here and is back since U3; new problem types; the price-confirmation and personal-data operations; currencies limited to USD, EUR and COP.

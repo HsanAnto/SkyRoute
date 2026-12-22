@@ -1,0 +1,7 @@
+{
+  "error": {
+    "type": "not_found",
+    "code": "route_not_found",
+    "message": "No route between these airports."
+  }
+}

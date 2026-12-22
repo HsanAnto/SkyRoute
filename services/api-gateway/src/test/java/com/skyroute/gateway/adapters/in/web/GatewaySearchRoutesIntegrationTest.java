@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -60,6 +61,7 @@ class GatewaySearchRoutesIntegrationTest {
     private static final WireMockServer SEARCH_STUB =
             new WireMockServer(options().dynamicPort().containerThreads(80));
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final String PRESS = "/api/v1/offers/secret-offer-id/booking-link";
 
     static {
         SEARCH_STUB.start();
@@ -131,6 +133,34 @@ class GatewaySearchRoutesIntegrationTest {
                 .satisfies(event -> assertThat(event.getRequest().getUrl()).isEqualTo(path));
     }
 
+    @Test
+    void theLongestAnswerOfSearchServicePasses() throws Exception {
+        SEARCH_STUB.stubFor(any(anyUrl())
+                .willReturn(aResponse().withStatus(200).withFixedDelay(4_900).withBody("{}")));
+
+        assertThat(get("/api/v1/searches").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aPressIsRoutedAndItsOfferIdReachesNoSpan() throws Exception {
+        List<SpanData> spans = spansOf(() -> press().statusCode(), 200);
+
+        assertThat(SEARCH_STUB.getAllServeEvents()).singleElement().satisfies(event -> {
+            assertThat(event.getRequest().getUrl()).isEqualTo(PRESS);
+            assertThat(event.getRequest().getMethod().getName()).isEqualTo("POST");
+        });
+        assertThat(spans.toString()).contains("/api/v1/offers/{offerId}");
+    }
+
+    @Test
+    void theOfferIdOfAPressReachesNoSpanAndNoLogWhenTheRouteFails(CapturedOutput output) throws Exception {
+        SEARCH_STUB.stubFor(any(anyUrl()).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+
+        spansOf(() -> press().statusCode(), 500);
+
+        assertThat(output).contains("Routing failed with 500").doesNotContain("secret-offer-id");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {"/api/v1/bookings", "/api/v1", "/api/v1/searches/1", "/api/v2/airports", "/actuator/health"})
@@ -174,7 +204,7 @@ class GatewaySearchRoutesIntegrationTest {
 
     @Test
     void noOfferIdReachesASpanWhenTheRouteFails() throws Exception {
-        SEARCH_STUB.stubFor(any(anyUrl()).willReturn(aResponse().withFixedDelay(4_500)));
+        SEARCH_STUB.stubFor(any(anyUrl()).willReturn(aResponse().withFixedDelay(5_500)));
 
         assertThat(spansOf(504))
                 .filteredOn(span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
@@ -201,11 +231,17 @@ class GatewaySearchRoutesIntegrationTest {
 
     /** The server and client span of one request for offer details, checked for the ID and the correlation ID. */
     private List<SpanData> spansOf(int expectedStatus) throws Exception {
+        return spansOf(
+                () -> get("/api/v1/offers/secret-offer-id?currency=USD&adults=1")
+                        .statusCode(),
+                expectedStatus);
+    }
+
+    private List<SpanData> spansOf(Callable<Integer> request, int expectedStatus) throws Exception {
         tracing.forceFlush().join(5, TimeUnit.SECONDS);
         recorder.spans.clear();
 
-        assertThat(get("/api/v1/offers/secret-offer-id?currency=USD&adults=1").statusCode())
-                .isEqualTo(expectedStatus);
+        assertThat(request.call()).isEqualTo(expectedStatus);
 
         for (int i = 0; i < 50 && recorder.spans.size() < 2; i++) {
             Thread.sleep(50);
@@ -221,6 +257,15 @@ class GatewaySearchRoutesIntegrationTest {
                     .isNotNull();
         });
         return spans;
+    }
+
+    private HttpResponse<String> press() throws IOException, InterruptedException {
+        return HTTP.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + PRESS))
+                        .timeout(Duration.ofSeconds(10))
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                BodyHandlers.ofString());
     }
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {

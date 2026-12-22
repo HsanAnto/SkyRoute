@@ -64,18 +64,39 @@ class OfferTest {
         assertThat(twoSegments().slices().getFirst().stops()).isEqualTo(1);
     }
 
+    @Test
+    void theLinkCanBeAskedForOnlyWithATokenNoLinkAndAStoredSearch() {
+        ProviderOffer withToken = TestData.offerWithToken("a", "10", "marker-token");
+        ProviderOffer withLinkToo = usable("REDIRECT", "https://www.example.com/book", "marker-token");
+        ProviderOffer direct = usable("DIRECT", null, "marker-token");
+        ProviderOffer withNeither = offerDeparting("a", "10", "2027-01-21T09:00");
+
+        assertThat(show(withToken, Currency.USD).bookingLinkOnRequest()).isTrue();
+        assertThat(Offer.show(withToken, Provider.IGNAV, FINGERPRINT, Currency.USD, CONVERTER, false)
+                        .bookingLinkOnRequest())
+                .isFalse();
+        assertThat(show(withLinkToo, Currency.USD).bookingLinkOnRequest()).isFalse();
+        assertThat(show(direct, Currency.USD).bookingLinkOnRequest()).isFalse();
+        assertThat(show(withNeither, Currency.USD).bookingLinkOnRequest()).isFalse();
+    }
+
+    private static ProviderOffer usable(String bookingType, String link, String token) {
+        RawOffer raw = new RawOffer("a", "10", "USD", bookingType, link, token, List.of(TestData.SLICE));
+        return OfferScreening.screen(List.of(raw), TestData.RATES).usable().getFirst();
+    }
+
     private static ProviderOffer twoSegments() {
         RawSegment second =
                 new RawSegment("IB", null, "IB1", "MIA", "MAD", "2027-01-21T22:00", "2027-01-22T08:20", null);
         RawSlice slice = new RawSlice("BOG", "MAD", 900, List.of(TestData.SEGMENT, second));
         return OfferScreening.screen(
-                        List.of(new RawOffer("a", "10", "USD", "REDIRECT", null, List.of(slice))), TestData.RATES)
+                        List.of(new RawOffer("a", "10", "USD", "REDIRECT", null, null, List.of(slice))), TestData.RATES)
                 .usable()
                 .getFirst();
     }
 
     private static Offer show(ProviderOffer offer, Currency currency) {
-        return Offer.show(offer, Provider.IGNAV, FINGERPRINT, currency, CONVERTER);
+        return Offer.show(offer, Provider.IGNAV, FINGERPRINT, currency, CONVERTER, true);
     }
 
     private static Stream<String> stream(List<ProviderOffer> offers) {

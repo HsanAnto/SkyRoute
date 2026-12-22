@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.skyroute.search.application.CallResult;
 import com.skyroute.search.application.Reservation;
 import com.skyroute.search.application.StoreUnavailableException;
-import com.skyroute.search.domain.Passengers;
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.QuotaPeriods;
 import com.skyroute.search.domain.StoredResult;
@@ -18,7 +17,6 @@ import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -38,9 +36,9 @@ class RedisClientTest {
     private static final String KEY = "quota:IGNAV";
     private static final QuotaPeriods TODAY = QuotaPeriods.at(Instant.parse("2026-12-22T12:00:00Z"));
     private static final Reservation RESERVATION = new Reservation(Provider.IGNAV, TODAY);
-    private static final StoredResult RESULT =
-            new StoredResult(new Passengers(1, 0, 0), List.of(TestData.offer("ign-1", "1000.00", "USD")));
     private static final Duration HALF_AN_HOUR = Duration.ofMinutes(30);
+    private static final StoredResult RESULT =
+            TestData.stored(Instant.now().plus(HALF_AN_HOUR), TestData.offer("ign-1", "1000.00", "USD"));
 
     private GenericContainer<?> container;
     private TcpProxy proxy;
@@ -74,7 +72,7 @@ class RedisClientTest {
                 "redis://" + container.getHost() + ":" + container.getMappedPort(RedisContainers.PORT));
         try (StatefulRedisConnection<String, String> connection = filler.connect()) {
             for (int i = 0; i < 120; i++) {
-                connection.sync().setex("search:v1:IGNAV:" + i, HALF_AN_HOUR.toSeconds(), megabyte);
+                connection.sync().setex("search:v2:IGNAV:" + i, HALF_AN_HOUR.toSeconds(), megabyte);
             }
         } finally {
             filler.shutdown(Duration.ZERO, Duration.ofSeconds(1));
@@ -98,7 +96,7 @@ class RedisClientTest {
             // Settling and storing are sent together, so they share one limit.
             started = System.nanoTime();
             CompletableFuture<Void> settled = quota.settle(RESERVATION, CallResult.FAILED);
-            CompletableFuture<Void> stored = results.store(Provider.IGNAV, "f", RESULT, HALF_AN_HOUR);
+            CompletableFuture<Boolean> stored = results.store(Provider.IGNAV, "f", RESULT);
             assertThatThrownBy(() -> CompletableFuture.allOf(settled, stored).join())
                     .hasCauseInstanceOf(StoreUnavailableException.class);
             assertThat(settled).isCompletedExceptionally();

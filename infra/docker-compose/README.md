@@ -20,7 +20,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 | URL | What |
 | --- | --- |
 | http://localhost:4200 | Frontend (skeleton check page) |
-| http://localhost:8080 | api-gateway (`/api/v1/airports`, `/api/v1/searches`, `/api/v1/offers/{offerId}`); port from `GATEWAY_PORT` |
+| http://localhost:8080 | api-gateway (`/api/v1/airports`, `/api/v1/searches`, `/api/v1/offers/{offerId}` and its `/booking-link`); port from `GATEWAY_PORT` |
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |
 | http://localhost:9090 | Prometheus |
@@ -39,7 +39,22 @@ Compose network.
 
 Copy `.env.example` to `.env` to change a value; never commit `.env`. Without `.env` the same local defaults
 apply. Variables: `GATEWAY_PORT`, `POSTGRES_PORT`, `FRONTEND_ORIGIN`, `API_BASE_URL`, `OTLP_TRACES_URL`,
-`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and the limits of the Ignav allowance below.
+`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and those of Ignav and the time limits below.
+
+`docker compose config` prints every value, passwords and the Ignav key included. Do not share or save its output.
+
+### Ignav
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `IGNAV_REAL_API` | `false` | Only the exact text `true` turns real calls on, which use the free allowance. Otherwise the WireMock stand-in answers |
+| `IGNAV_API_KEY` | empty | The key, given only to `provider-ignav` and used only while real calls are on |
+| `IGNAV_INCLUDE_AGENCIES` | `false` | Whether fares and booking links of travel agencies are used too |
+
+How to turn real calls on and off, and what each action costs, is in `providers/provider-ignav/README.md`. After a change
+create the container again with `docker compose --profile apps up -d provider-ignav`; `restart` keeps the old values. When
+the adapter refuses its settings it keeps restarting, `search-service` waits for it, and
+`docker compose --profile apps logs provider-ignav` names the setting.
 
 ### Ignav allowance
 
@@ -75,7 +90,7 @@ LocalStack account read from your shell environment (never a file) and from a re
 | Volume | Holds |
 | --- | --- |
 | `postgres-data` | The PostgreSQL databases |
-| `redis-data` | The quota counters and the stored search results, written every second |
+| `redis-data` | The quota counters, the stored search results and their booking links, written every second |
 
 Both survive a restart, `docker compose down` and a rebuild. `docker compose down -v` deletes them, **and with them the
 quota counters start again from 0**. Ignav's own dashboard is the source of truth for the real allowance used: before
@@ -92,31 +107,42 @@ counters, which have none.
 | Redis | 128 MB |
 | Keycloak | 768 MB |
 | Mailpit | 64 MB |
-| WireMock Ignav stand-in | 256 MB |
-| api-gateway, search-service, provider-ignav | 512 MB each (heap 384 MB) |
+| WireMock Ignav stand-in | 384 MB |
+| api-gateway | 512 MB (heap 384 MB) |
+| search-service | 512 MB (heap 224 MB) |
+| provider-ignav | 512 MB (heap 256 MB) |
 | frontend | 64 MB |
 | Collector | 256 MB |
 | Jaeger | 512 MB |
 | Prometheus | 384 MB |
 | Grafana | 256 MB |
-| Total | 4,736 MB |
+| Total | 4,864 MB |
 
 `scripts/verify.sh` fails when a container has no limit or the sum reaches 8,192 MB.
 
 ## Timeouts (total time, connect included)
 
-provider-ignav to the stand-in 2 s, search-service to provider-ignav 3 s, gateway to search-service 4 s, browser
-to gateway 10 s: each inner limit fires first. A request waits at most 500 ms for one of the 50 connections between the
-gateway and `search-service`, then gets a `503`; each use of Redis is abandoned after 200 ms.
+| Caller to callee | Search | Booking link | Variable |
+| --- | --- | --- | --- |
+| `provider-ignav` to Ignav or the stand-in | 3.7 s | 3.2 s | `IGNAV_SEARCH_TIMEOUT_MS`, `IGNAV_LINK_TIMEOUT_MS` |
+| `search-service` to `provider-ignav` | 4 s | 3.5 s | `PROVIDER_SEARCH_TIMEOUT_MS`, `PROVIDER_LINK_TIMEOUT_MS` |
+| `api-gateway` to `search-service` | 5 s | 5 s | `SEARCH_SERVICE_TIMEOUT_MS` |
+| Browser to `api-gateway` | 10 s | 10 s | - |
+
+Each inner limit fires first. The variables are in milliseconds and `scripts/verify.sh` checks their order. A
+request waits at most 500 ms for one of the 50 connections between the gateway and `search-service`, then gets a `503`;
+each use of Redis is abandoned after 200 ms.
 
 ## Verify
 
 From the repository root:
 
 ```bash
-bash scripts/verify.sh          # starts the stack; checks health, airports, a search, its trace, the stored result, a Redis restart and the failure path
-bash scripts/measure-search.sh  # cached search, airports, offer details and 20 searches at once; prints p50 and p95 (local only)
+bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, the stored result, booking links, a Redis restart and the failure path
+bash scripts/measure-search.sh  # cached search, airports, offer details, a known link, large results and 20 searches at once; prints p50 and p95 (local only)
 ```
+
+Both stop before doing anything when real Ignav calls are on, or when they cannot tell.
 
 ## Health
 

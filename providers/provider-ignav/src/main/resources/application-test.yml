@@ -1,10 +1,10 @@
 # Test profile: automated tests. Ignav is always a WireMock server whose URL the tests set; automated tests
-# never call the real Ignav API (project rule).
+# never call the real Ignav API (project rule), and this profile refuses to start with real calls on.
 skyroute:
   ignav:
     base-url: http://localhost:1
     api-key: ""
-    real-api: false
+    real-api: "false"
 
 management:
   tracing:

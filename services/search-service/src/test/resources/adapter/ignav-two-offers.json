@@ -3,10 +3,10 @@
   "realCall": false,
   "offers": [
     {
-      "providerOfferId": "stub_ign-001",
+      "providerOfferId": "ign_001",
       "price": { "amount": "1000.00", "currency": "USD" },
       "bookingType": "REDIRECT",
-      "bookingLink": "https://www.example.com/ignav/booking/ign-001",
+      "bookingToken": "marker-token-001",
       "slices": [
         {
           "origin": "BOG",
@@ -29,10 +29,10 @@
       ]
     },
     {
-      "providerOfferId": "stub_ign-002",
+      "providerOfferId": "ign_002",
       "price": { "amount": "1150.50", "currency": "USD" },
       "bookingType": "REDIRECT",
-      "bookingLink": "https://www.example.com/ignav/booking/ign-002",
+      "bookingToken": "marker-token-002",
       "slices": [
         {
           "origin": "BOG",

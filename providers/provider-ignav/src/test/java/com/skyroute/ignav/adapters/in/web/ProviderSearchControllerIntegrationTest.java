@@ -1,165 +1,88 @@
 package com.skyroute.ignav.adapters.in.web;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.skyroute.ignav.contract.OpenApiContract;
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
+import com.skyroute.ignav.adapters.out.http.IgnavJson;
+import com.skyroute.ignav.support.ServiceTest;
+import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
 
-/**
- * C2 {@code POST /internal/v1/offers/search} with WireMock standing in for Ignav (BR3.5, ADR-002, C2 contract).
- * No test calls the real Ignav API.
- */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-class ProviderSearchControllerIntegrationTest {
+/** C2 {@code POST /internal/v1/offers/search} (BR2.1, BR3.5 to BR3.7, NFR9.9). */
+class ProviderSearchControllerIntegrationTest extends ServiceTest {
 
-    private static final String IGNAV_PATH = "/v1/flights/search";
-    private static final String CORRELATION_ID = "7f3c2a10-5b4e-4d2f-9a61-0c8e5d3b2e21";
-    private static final String VALID_SEARCH = """
-            {"origin":"BOG","destination":"MAD","departureDate":"2027-01-20",\
-            "passengers":{"adults":1},"cabin":"ECONOMY","preferredCurrency":"USD"}""";
+    @Test
+    void answersTheOffersOfTheStandInWithTheirTokensAndNoLink() {
+        JsonNode answer = assertAnswer(search(VALID_SEARCH), "ProviderSearchResult");
 
-    private static final WireMockServer IGNAV = new WireMockServer(options().dynamicPort());
-
-    static {
-        IGNAV.start();
-    }
-
-    @LocalServerPort
-    int port;
-
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-
-    @DynamicPropertySource
-    static void ignavUrl(DynamicPropertyRegistry registry) {
-        registry.add("skyroute.ignav.base-url", IGNAV::baseUrl);
-    }
-
-    @AfterAll
-    static void stopIgnav() {
-        IGNAV.stop();
-    }
-
-    @BeforeEach
-    void resetIgnav() throws IOException {
-        IGNAV.resetAll();
-        IGNAV.stubFor(post(urlEqualTo(IGNAV_PATH))
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody(fixture())));
+        assertThat(answer.path("provider").asString()).isEqualTo("IGNAV");
+        assertThat(answer.path("realCall").booleanValue()).isFalse();
+        JsonNode offer = answer.path("offers").path(0);
+        assertThat(offer.path("bookingToken").asString()).isEqualTo("marker-token");
+        assertThat(offer.path("bookingType").asString()).isEqualTo("REDIRECT");
+        assertThat(offer.has("bookingLink")).isFalse();
+        assertThat(offer.path("price").path("amount").asString()).isEqualTo("1000.00");
+        JsonNode segment = offer.path("slices").path(0).path("segments").path(0);
+        assertThat(segment.path("flightNumber").asString()).isEqualTo("IB6586");
+        assertThat(segment.path("departure").asString()).isEqualTo("2027-01-20T15:35");
     }
 
     @Test
-    void answersTheC2ShapeWithStubOffersAndRealCallFalse() throws Exception {
-        HttpResponse<String> response = search(VALID_SEARCH);
+    void noFlightsIsAnAnswerWithoutOffers() {
+        searchAnswers(okJson(IgnavJson.fares()));
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(OpenApiContract.validate("provider-internal.yaml", "ProviderSearchResult", response.body()))
+        assertThat(assertAnswer(search(VALID_SEARCH), "ProviderSearchResult").path("offers"))
                 .isEmpty();
-        assertThat(response.body())
-                .contains("\"provider\":\"IGNAV\"")
-                .contains("\"realCall\":false")
-                .contains("\"providerOfferId\":\"stub_ign-001\"")
-                .contains("\"price\":{\"amount\":\"1000.00\",\"currency\":\"USD\"}")
-                .contains("\"bookingType\":\"REDIRECT\"");
-        assertThat(response.headers().firstValue("X-Correlation-Id")).contains(CORRELATION_ID);
     }
 
-    @Test
-    void anIgnavErrorIs502ProviderError() throws Exception {
-        IGNAV.stubFor(post(urlEqualTo(IGNAV_PATH)).willReturn(aResponse().withStatus(500)));
+    @ParameterizedTest
+    @ValueSource(ints = {307, 401, 503})
+    void aFailureOfIgnavIs502WithoutRealCall(int status) {
+        searchAnswers(aResponse().withStatus(status).withBody(IgnavJson.error("any")));
 
-        assertProviderError(search(VALID_SEARCH));
+        assertThat(assertProblem(search(VALID_SEARCH), 502, "/problems/provider-error")
+                        .has("realCall"))
+                .isFalse();
     }
 
-    @Test
-    void aSlowIgnavIs502ProviderErrorWithinTheTwoSecondBudget() throws Exception {
-        IGNAV.stubFor(post(urlEqualTo(IGNAV_PATH))
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withFixedDelay(2_500)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody(fixture())));
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "\"origin\":\"BOG\"                  | \"origin\":\"bog\"                  | origin",
+                "\"origin\":\"BOG\"                  | \"origin\":null                     | origin",
+                "\"destination\":\"MAD\"             | \"destination\":\"MADR\"            | destination",
+                "\"destination\":\"MAD\"             | \"destination\":\"BOG\"             | destination",
+                "\"departureDate\":\"2027-01-20\"    | \"departureDate\":null              | departureDate",
+                "\"cabin\"                           | \"returnDate\":\"2027-01-19\",\"cabin\" | returnDate",
+                "{\"adults\":1}                      | null                                | passengers",
+                "{\"adults\":1}                      | {}                                  | passengers.adults",
+                "{\"adults\":1}                      | {\"adults\":0}                      | passengers.adults",
+                "{\"adults\":1}                      | {\"adults\":10}                     | passengers.adults",
+                "{\"adults\":1}                      | {\"adults\":1,\"children\":-1}      | passengers.children",
+                "{\"adults\":1}                      | {\"adults\":1,\"infants\":2}        | passengers.infants",
+                "{\"adults\":1}                      | {\"adults\":5,\"children\":5}       | passengers",
+                "\"ECONOMY\"                         | \"economy\"                         | cabin",
+                "\"USD\"                             | \"dollars\"                         | preferredCurrency"
+            })
+    void anInvalidFieldIsNamedAndNothingIsSent(String valid, String invalid, String field) {
+        JsonNode problem = assertProblem(search(VALID_SEARCH.replace(valid, invalid)), 400, "/problems/validation");
 
-        long started = System.nanoTime();
-        HttpResponse<String> response = search(VALID_SEARCH);
-
-        assertProviderError(response);
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(2_500));
-    }
-
-    @Test
-    void anOfferWithoutPriceIs502ProviderError() throws Exception {
-        IGNAV.stubFor(post(urlEqualTo(IGNAV_PATH))
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody("{\"flights\":[{\"id\":\"ign-9\",\"durationMinutes\":1,\"legs\":[{\"airline\":\"IB\","
-                                + "\"flightNumber\":\"IB1\",\"from\":\"BOG\",\"to\":\"MAD\","
-                                + "\"departure\":\"2027-01-20T10:00\",\"arrival\":\"2027-01-20T20:00\"}]}]}")));
-
-        assertProviderError(search(VALID_SEARCH));
-    }
-
-    @Test
-    void rejectsAnInvalidRequestWith400() throws Exception {
-        HttpResponse<String> response = search("{\"origin\":\"BOG\"}");
-
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(OpenApiContract.validate("provider-internal.yaml", "Problem", response.body()))
-                .isEmpty();
-        assertThat(response.body()).contains("\"type\":\"/problems/validation\"");
+        assertThat(problem.path("errors").values())
+                .extracting(error -> error.path("field").asString())
+                .isEqualTo(List.of(field));
         assertThat(IGNAV.getAllServeEvents()).isEmpty();
     }
 
-    private static void assertProviderError(HttpResponse<String> response) {
-        assertThat(response.statusCode()).isEqualTo(502);
-        assertThat(response.headers().firstValue("Content-Type"))
-                .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
-        assertThat(OpenApiContract.validate("provider-internal.yaml", "Problem", response.body()))
-                .isEmpty();
-        assertThat(response.body())
-                .contains("\"type\":\"/problems/provider-error\"")
-                .contains("\"correlationId\":\"" + CORRELATION_ID + "\"");
-    }
-
-    private HttpResponse<String> search(String body) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/internal/v1/offers/search"))
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .header("X-Correlation-Id", CORRELATION_ID)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        return http.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static String fixture() throws IOException {
-        try (InputStream in =
-                ProviderSearchControllerIntegrationTest.class.getResourceAsStream("/ignav/search-two-flights.json")) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"", "[]", "{\"departureDate\":\"marker-date\"}", "{\"origin\":"})
+    void aBodyThatCannotBeReadIs400AndIsNotRepeated(String body) {
+        assertProblem(search(body), 400, "/problems/validation");
+        assertThat(IGNAV.getAllServeEvents()).isEmpty();
     }
 }

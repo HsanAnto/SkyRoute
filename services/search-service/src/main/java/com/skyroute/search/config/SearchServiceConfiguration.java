@@ -2,14 +2,17 @@ package com.skyroute.search.config;
 
 import com.skyroute.search.adapters.out.http.IgnavProviderClient;
 import com.skyroute.search.adapters.out.redis.RedisAccess;
+import com.skyroute.search.adapters.out.redis.RedisBookingLinksAdapter;
 import com.skyroute.search.adapters.out.redis.RedisClientSettings;
 import com.skyroute.search.adapters.out.redis.RedisQuotaAdapter;
 import com.skyroute.search.adapters.out.redis.RedisStoredResultsAdapter;
 import com.skyroute.search.adapters.out.reference.AirportSnapshot;
 import com.skyroute.search.adapters.out.reference.ExchangeRatesFile;
+import com.skyroute.search.adapters.out.telemetry.LinkTelemetry;
 import com.skyroute.search.adapters.out.telemetry.QuotaGauges;
 import com.skyroute.search.adapters.out.telemetry.SearchTelemetry;
 import com.skyroute.search.application.GetOffer;
+import com.skyroute.search.application.RequestBookingLink;
 import com.skyroute.search.application.SearchFlights;
 import com.skyroute.search.application.SuggestAirports;
 import com.skyroute.search.domain.Provider;
@@ -102,7 +105,10 @@ public class SearchServiceConfiguration {
             RestClient.Builder builder, SearchProperties properties, ExecutorService contextExecutor) {
         ProviderSettings ignav = properties.ignav();
         return new IgnavProviderClient(
-                builder, URI.create(ignav.baseUrl()), ignav.timeout(), ignav.connectTimeout(), contextExecutor);
+                builder,
+                URI.create(ignav.baseUrl()),
+                new IgnavProviderClient.Limits(ignav.searchTimeout(), ignav.linkTimeout(), ignav.connectTimeout()),
+                contextExecutor);
     }
 
     @Bean
@@ -143,6 +149,39 @@ public class SearchServiceConfiguration {
     @Bean
     GetOffer getOffer(ProviderProfile profile, RedisStoredResultsAdapter results, ExchangeRatesFile rates) {
         return new GetOffer(profile, results, rates);
+    }
+
+    @Bean
+    RedisBookingLinksAdapter redisBookingLinksAdapter(RedisAccess redis) {
+        return new RedisBookingLinksAdapter(redis);
+    }
+
+    @Bean
+    LinkTelemetry linkTelemetry(ObservationRegistry observations, MeterRegistry meters) {
+        return new LinkTelemetry(observations, meters);
+    }
+
+    @Bean
+    @SuppressWarnings("java:S107") // one parameter per port
+    RequestBookingLink requestBookingLink(
+            ProviderProfile profile,
+            SearchProperties properties,
+            IgnavProviderClient provider,
+            RedisBookingLinksAdapter links,
+            RedisQuotaAdapter quota,
+            LinkTelemetry telemetry,
+            Clock clock) {
+        return new RequestBookingLink(
+                profile,
+                provider,
+                links,
+                quota,
+                telemetry,
+                properties.ignav().linkTimeout(),
+                clock,
+                System::nanoTime,
+                Thread::sleep,
+                () -> UUID.randomUUID().toString());
     }
 
     @Bean

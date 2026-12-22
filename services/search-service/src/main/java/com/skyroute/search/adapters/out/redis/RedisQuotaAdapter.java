@@ -1,5 +1,7 @@
 package com.skyroute.search.adapters.out.redis;
 
+import static com.skyroute.search.adapters.out.redis.RedisScript.bytes;
+
 import com.skyroute.search.adapters.out.redis.RedisAccess.Operation;
 import com.skyroute.search.application.CallResult;
 import com.skyroute.search.application.QuotaDecision;
@@ -9,9 +11,6 @@ import com.skyroute.search.application.Reservation;
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
 import com.skyroute.search.domain.QuotaPeriods;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -21,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.connection.ReturnType;
@@ -30,8 +30,7 @@ import org.springframework.data.redis.connection.ReturnType;
  * {@code lifetime}, {@code month:yyyy-MM}, {@code day:yyyy-MM-dd} and {@code failed:yyyy-MM-dd} (ADR 0007).
  *
  * <p>Checking and changing them is one Lua script. Each script is sent once: one whose answer was lost may have run,
- * and the count then stays too high, which is the safe side. The text of the script is sent every time, because
- * sending only its hash would need a second request whenever Redis has restarted.
+ * and the count then stays too high, which is the safe side.
  */
 public class RedisQuotaAdapter implements QuotaPort {
 
@@ -42,8 +41,8 @@ public class RedisQuotaAdapter implements QuotaPort {
     private static final String NONE = "";
 
     private final RedisAccess redis;
-    private final byte[] reserveScript = script("/redis/reserve.lua");
-    private final byte[] settleScript = script("/redis/settle.lua");
+    private final RedisScript reserveScript = new RedisScript("/redis/reserve.lua");
+    private final RedisScript settleScript = new RedisScript("/redis/settle.lua");
 
     public RedisQuotaAdapter(RedisAccess redis) {
         this.redis = redis;
@@ -64,10 +63,10 @@ public class RedisQuotaAdapter implements QuotaPort {
             arguments.add(day(day));
             arguments.add(failed(day));
         });
-        byte[][] keyAndArguments = keyAndArguments(profile.provider(), arguments);
+        List<byte[]> keys = List.of(bytes(key(profile.provider())));
+        List<byte[]> values = arguments.stream().map(RedisScript::bytes).toList();
         byte[] answer = redis.use(
-                Operation.RESERVE,
-                connection -> connection.scriptingCommands().eval(reserveScript, ReturnType.VALUE, 1, keyAndArguments));
+                Operation.RESERVE, connection -> reserveScript.run(connection, ReturnType.VALUE, keys, values));
         String limit = new String(answer, StandardCharsets.UTF_8);
         return OK.equals(limit)
                 ? QuotaDecision.reserved(new Reservation(profile.provider(), periods))
@@ -85,12 +84,11 @@ public class RedisQuotaAdapter implements QuotaPort {
         if (failedField == null) {
             return CompletableFuture.completedFuture(null);
         }
-        byte[][] keyAndArguments = keyAndArguments(
-                reservation.provider(), List.of(failedField, LIFETIME, month(periods.month()), day(periods.day())));
-        return redis.start(
-                        Operation.SETTLE,
-                        connection ->
-                                connection.scriptingCommands().eval(settleScript, ReturnType.VALUE, 1, keyAndArguments))
+        List<byte[]> keys = List.of(bytes(key(reservation.provider())));
+        List<byte[]> values = Stream.of(failedField, LIFETIME, month(periods.month()), day(periods.day()))
+                .map(RedisScript::bytes)
+                .toList();
+        return redis.start(Operation.SETTLE, connection -> settleScript.run(connection, ReturnType.VALUE, keys, values))
                 .whenComplete((done, failure) -> {
                     if (failure != null) {
                         log.atError()
@@ -144,29 +142,5 @@ public class RedisQuotaAdapter implements QuotaPort {
 
     private static long number(byte[] value) {
         return value == null ? 0 : Long.parseLong(new String(value, StandardCharsets.UTF_8));
-    }
-
-    private static byte[][] keyAndArguments(Provider provider, List<String> arguments) {
-        byte[][] all = new byte[arguments.size() + 1][];
-        all[0] = bytes(key(provider));
-        for (int i = 0; i < arguments.size(); i++) {
-            all[i + 1] = bytes(arguments.get(i));
-        }
-        return all;
-    }
-
-    private static byte[] bytes(String text) {
-        return text.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static byte[] script(String path) {
-        try (InputStream in = RedisQuotaAdapter.class.getResourceAsStream(path)) {
-            if (in == null) {
-                throw new IllegalStateException("script not found: " + path);
-            }
-            return in.readAllBytes();
-        } catch (IOException e) {
-            throw new UncheckedIOException("script not readable: " + path, e);
-        }
     }
 }

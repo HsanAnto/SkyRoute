@@ -64,7 +64,7 @@ Text fallback: B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12 in that order.
 
 - **Spikes**: Ignav response mapping, WireMock recordings.
 - **Done when**: C2 search and re-check implemented for Ignav; contract tests against C2; WireMock tests for success, error and timeout; API key from an environment variable only.
-- **Confidence hypothesis**: a real provider maps cleanly onto the common model within the 3 s budget.
+- **Confidence hypothesis**: a real provider maps cleanly onto the common model within the 4 s budget (corrected in U3).
 - **Demo**: search BOG to MAD with real Ignav prices (pending if the key is not available, Q4).
 - **Stories**: US2.4.
 
@@ -78,10 +78,10 @@ Text fallback: B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12 in that order.
 
 ### B5 - U7 u7-multi-provider-search (phase 2, risk first)
 
-- **Spikes**: parallel fan-out with a 4 s overall deadline, per-provider circuit breakers, itinerary fingerprint deduplication.
+- **Spikes**: parallel fan-out inside the gateway limit of 5 s (corrected in U3), per-provider circuit breakers, itinerary fingerprint deduplication.
 - **Done when**: fan-out across three providers, with WireMock stand-ins for SerpApi and SkyRoute Air until B6 and B7 land; partial results (`PARTIAL`, provider statuses); deduplication and `alsoAvailableAt`; cheapest, fastest and best tags; the phase-2 fields of C1 filled; partial-result tests green.
 - **Confidence hypothesis**: the riskiest search behavior (deadline, failure isolation, deduplication) holds before more providers are attached.
-- **Demo**: one stubbed provider times out and the search still answers within 4 s.
+- **Demo**: one stubbed provider times out and the search still answers within 5 s (corrected in U3).
 - **Stories**: US3.1 to US3.5, US3.11, US2.7 (rest).
 
 ### B6 - U6 u6-skyroute-air-search (phase 2)

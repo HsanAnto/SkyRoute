@@ -1,0 +1,87 @@
+{
+  "mappings": [
+    {
+      "name": "First offer, one way: a link of the airline and one of an agency",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/booking-links",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.ignav_id",
+              "matches": "stand-in-one-way-1"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "booking-options-one-way.json"
+      }
+    },
+    {
+      "name": "First offer, round trip: only one purchase has both directions",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/booking-links",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.ignav_id",
+              "matches": "stand-in-round-trip-1"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "booking-options-round-trip.json"
+      }
+    },
+    {
+      "name": "Second offer: no suitable link, because its only address is not https",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/booking-links",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.ignav_id",
+              "matches": "stand-in-(one-way|round-trip)-2"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "booking-options-none.json"
+      }
+    },
+    {
+      "name": "Any other identifier is not known",
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/booking-links"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "error-ignav-id-not-found.json"
+      }
+    }
+  ]
+}

@@ -1,8 +1,14 @@
 package com.skyroute.search;
 
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.skyroute.search.application.ProviderSearchPort;
+import com.skyroute.search.application.RequestBookingLink;
+import com.skyroute.search.application.SearchFlights;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -55,4 +61,27 @@ class HexagonalArchitectureTest {
             .dependOnClassesThat()
             .resideInAPackage("io.github.resilience4j..")
             .because("the time limit, and in phase 2 the retry and the circuit breaker, are in one place");
+
+    @ArchTest
+    static final ArchRule onlyTheTwoUseCasesThatReserveCallAProvider = noClasses()
+            .that()
+            .resideOutsideOfPackage("..adapters.out.http..")
+            .and()
+            .doNotHaveFullyQualifiedName(SearchFlights.class.getName())
+            .and()
+            .doNotHaveFullyQualifiedName(RequestBookingLink.class.getName())
+            .should()
+            .callMethodWhere(target(owner(assignableTo(ProviderSearchPort.class)))
+                    .or(target(owner(assignableTo(ProviderSearchPort.CallPlace.class)))))
+            .because("every call that can spend the allowance is reserved first (BR5.2, NFR2.6)");
+
+    @ArchTest
+    static final ArchRule onlyTheProviderAdapterCallsOverHttp = noClasses()
+            .that()
+            .resideOutsideOfPackages("..adapters.out.http..", "..config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "org.springframework.web.client..", "org.springframework.http.client..", "java.net.http..")
+            .because("no other code knows the address of the provider adapter");
 }

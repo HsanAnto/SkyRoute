@@ -3,13 +3,16 @@
 #
 #   bash scripts/verify.sh
 #
-# Steps: memory limits, start core (healthy within 180 s), start apps and observability (healthy within 5 minutes),
-# Redis memory settings, airports, search through the gateway, its trace in Jaeger by correlation ID, the same search
-# from the store and its offer details, counters and recovery after a Redis restart, failure path with the adapter
-# stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down with
+# Steps: real Ignav calls are off, order of the time limits, memory limits, start core (healthy within 180 s), start
+# apps and observability (healthy within 5 minutes), Redis memory settings, airports, search through the gateway, only
+# simulated calls, its trace in Jaeger by correlation ID, the same search from the store and its offer details, booking
+# links on request, counters and recovery after a Redis restart, failure path with the adapter stopped, container memory
+# use. Exits non-zero on any failure. The stack is left running; tear it down with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
 #
-# In Redis it deletes only the stored results (keys that start with search:) and its own hash quota:VERIFY. The quota
+# It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh).
+#
+# In Redis it deletes only the stored results and links (keys that start with search:) and its own hash quota:VERIFY. The quota
 # counters of the providers are not touched.
 #
 # Environment: VERIFY_SKIP_PREPARE=1 skips building and pulling images before the timed start (CI does both in
@@ -19,6 +22,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# shellcheck source=scripts/require-stand-in.sh
+. scripts/require-stand-in.sh
+printf '== Real Ignav calls\n'
+require_stand_in || exit 1
 
 COMPOSE_FILE="infra/docker-compose/docker-compose.yml"
 GATEWAY_URL="${GATEWAY_URL:-}"
@@ -91,7 +99,7 @@ wait_healthy() {
 
 redis_cli() { core exec -T redis redis-cli "$@" | tr -d '\r'; }
 
-# Deletes the stored results; an earlier run leaves them in the volume, and they would hide the adapter.
+# Deletes the stored results, links and claims; an earlier run leaves them in the volume, and they would hide the adapter.
 clear_stored_results() {
   redis_cli --scan --pattern 'search:*' | while read -r key; do
     case "$key" in search:*) redis_cli DEL "$key" </dev/null >/dev/null ;; esac
@@ -102,6 +110,23 @@ clear_stored_results() {
 get() {
   STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 "$GATEWAY_URL$1" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
+}
+
+# Asks for the booking link of an offer. Sets STATUS and BODY.
+press() {
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 -X POST \
+    "$GATEWAY_URL/api/v1/offers/$1/booking-link" || true)"
+  BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
+}
+
+# The calls to Ignav or its stand-in that the adapter has counted since it started, from its metrics, which are read
+# inside its container because no port is published. Arguments: a text each line must have.
+adapter_calls() {
+  stack exec -T provider-ignav bash -c \
+    'exec 3<>/dev/tcp/127.0.0.1/9091 && printf "GET /actuator/prometheus HTTP/1.0\r\n\r\n" >&3 && cat <&3' </dev/null \
+    | tr -d '\r' | awk -v wanted="$1" '
+      /^skyroute_ignav_calls_seconds_count\{/ && index($0, wanted) { sum += $NF }
+      END { printf "%d\n", sum }'
 }
 
 # POSTs a search BOG to MAD with the given correlation ID, the given number of days ahead (30 when absent). Sets
@@ -116,6 +141,34 @@ search() {
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
   ECHOED_ID="$(grep -i '^x-correlation-id:' "$WORK_DIR/headers" 2>/dev/null | head -n 1 | cut -d: -f2- | tr -d ' \r' || true)"
 }
+
+# ------------------------------------------------------------------------------------------------ time limits
+step "Time limits (each shorter than the one of its caller)"
+# Only these five lines are kept: the resolved settings include the Ignav key.
+time_limits="$(stack config | tr -d '\r' | sed -n -E \
+  's/^ +((IGNAV|PROVIDER)_(SEARCH|LINK)_TIMEOUT_MS|SEARCH_SERVICE_TIMEOUT_MS): *"?([0-9]+)"?$/\1 \4/p')"
+limit() { printf '%s\n' "$time_limits" | sed -n "s/^$1 //p"; }
+ignav_search="$(limit IGNAV_SEARCH_TIMEOUT_MS)"
+ignav_link="$(limit IGNAV_LINK_TIMEOUT_MS)"
+provider_search="$(limit PROVIDER_SEARCH_TIMEOUT_MS)"
+provider_link="$(limit PROVIDER_LINK_TIMEOUT_MS)"
+gateway_limit="$(limit SEARCH_SERVICE_TIMEOUT_MS)"
+if [ -z "$ignav_search" ] || [ -z "$ignav_link" ] || [ -z "$provider_search" ] || [ -z "$provider_link" ] \
+  || [ -z "$gateway_limit" ]; then
+  fail "a time limit is missing in the Compose settings, or is not a number"
+else
+  # Besides the call, search-service uses Redis for at most 800 ms in a search and 1,000 ms in a press.
+  if [ "$ignav_search" -lt "$provider_search" ] && [ $((provider_search + 800)) -lt "$gateway_limit" ]; then
+    pass "search: $ignav_search < $provider_search, and $provider_search + 800 < $gateway_limit ms"
+  else
+    fail "search: expected $ignav_search < $provider_search and $provider_search + 800 < $gateway_limit ms"
+  fi
+  if [ "$ignav_link" -lt "$provider_link" ] && [ $((provider_link + 1000)) -lt "$gateway_limit" ]; then
+    pass "link: $ignav_link < $provider_link, and $provider_link + 1000 < $gateway_limit ms"
+  else
+    fail "link: expected $ignav_link < $provider_link and $provider_link + 1000 < $gateway_limit ms"
+  fi
+fi
 
 # ------------------------------------------------------------------------------------------------ memory limits
 step "Memory limits (every container limited, sum under ${MEMORY_CEILING_MB} MB)"
@@ -225,6 +278,23 @@ else
   fail "gateway echoed '$ECHOED_ID' instead of '$happy_id'"
 fi
 
+on_request="$(printf '%s' "$BODY" | { grep -o '"bookingLinkOnRequest":true' || true; } | wc -l | tr -d ' ')"
+# The tokens of the stand-in start with "stand-in-".
+if [ "$on_request" = "2" ] && ! printf '%s' "$BODY" | grep -q -i 'bookingToken\|stand-in-'; then
+  pass "both offers have a booking link on request, and no token"
+else
+  fail "expected two offers with bookingLinkOnRequest and without a token, got $on_request: $BODY"
+fi
+
+step "Only simulated calls"
+simulated="$(adapter_calls 'real="false"')"
+real="$(adapter_calls 'real="true"')"
+if [ "$simulated" -ge 1 ] && [ "$real" = "0" ]; then
+  pass "the adapter counted $simulated simulated call(s) and no real one"
+else
+  fail "expected simulated calls and no real one, the adapter counted $simulated and $real"
+fi
+
 # ------------------------------------------------------------------------------------------------ trace
 step "Trace in Jaeger by correlation.id (every ${TRACE_POLL_INTERVAL_S} s, at most ${TRACE_POLL_MAX_S} s)"
 tags="%7B%22correlation.id%22%3A%22${happy_id}%22%7D"
@@ -261,12 +331,38 @@ if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"fromCache":true'; th
 else
   fail "expected 200 with fromCache true, got status $STATUS: $BODY"
 fi
-offer_id="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | head -n 1 | cut -d'"' -f4 || true)"
+offer_ids="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | cut -d'"' -f4 || true)"
+offer_id="$(printf '%s\n' "$offer_ids" | sed -n 1p)"
+second_offer_id="$(printf '%s\n' "$offer_ids" | sed -n 2p)"
 get "/api/v1/offers/${offer_id}?currency=EUR&adults=1"
 if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"approximatePrice":true'; then
   pass "200 with the offer details in EUR"
 else
   fail "expected 200 with the offer details, got status $STATUS: $BODY"
+fi
+
+# ------------------------------------------------------------------------------------------------ booking links
+step "Booking links on request"
+calls_before="$(adapter_calls 'operation="booking_link"')"
+press "$offer_id"
+first_link="$BODY"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"available":true,"bookingLink":"https://'; then
+  pass "200 with an https link"
+else
+  fail "expected 200 with an https link, got status $STATUS: $BODY"
+fi
+press "$offer_id"
+calls_after="$(adapter_calls 'operation="booking_link"')"
+if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ] && [ $((calls_after - calls_before)) = "1" ]; then
+  pass "the second press gives the same link, and both made one call"
+else
+  fail "expected the same link and one call, got status $STATUS and $((calls_after - calls_before)) call(s): $BODY"
+fi
+press "$second_offer_id"
+if [ "$STATUS" = "200" ] && [ "$BODY" = '{"available":false}' ]; then
+  pass "200 without a link for the offer that has no suitable one"
+else
+  fail "expected 200 with available false, got status $STATUS: $BODY"
 fi
 
 # ------------------------------------------------------------------------------------------------ Redis restart
@@ -309,6 +405,12 @@ if [ "$ECHOED_ID" = "$failure_id" ]; then
   pass "correlation ID echoed on the failure answer"
 else
   fail "failure answer echoed '$ECHOED_ID' instead of '$failure_id'"
+fi
+press "$offer_id"
+if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ]; then
+  pass "a link that is known still answers 200"
+else
+  fail "expected the known link with the adapter stopped, got status $STATUS: $BODY"
 fi
 stack start provider-ignav >/dev/null
 wait_healthy stack "$SECONDS" "$CORE_BUDGET_S" "adapter started again; the stack is" || true

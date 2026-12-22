@@ -30,8 +30,10 @@ skyroute:
     exchange-rates-file: ${EXCHANGE_RATES_FILE:}
     ignav:
       base-url: ${PROVIDER_IGNAV_URL:}
-      # Total time for one call to the adapter, connect included (C2, NFR1.2); connect alone gets 1 s.
-      timeout: 3s
+      # Total time for one call to the adapter, connect included (C2, NFR1.2, NFR1.5); connect alone gets 1 s. Both are
+      # longer than the limits of the adapter for Ignav and shorter than the limit of the gateway for this service.
+      search-timeout: ${PROVIDER_SEARCH_TIMEOUT_MS:4000}ms
+      link-timeout: ${PROVIDER_LINK_TIMEOUT_MS:3500}ms
       connect-timeout: 1s
       cache-duration: 30m
       # Protection of the free allowance (BR5.2, BR5.7). The cut-off applies to the lifetime total only.

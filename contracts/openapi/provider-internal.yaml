@@ -12,7 +12,7 @@ servers:
 paths:
   /offers/search:
     post:
-      summary: Search this provider (called by SearchService with a 3 s budget)
+      summary: Search this provider (called by SearchService with a 4 s budget)
       operationId: searchOffers
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -36,7 +36,54 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '502':
-          description: Problem Details, /problems/provider-error
+          description: >-
+            Problem Details, /problems/provider-error. It carries `realCall: true` when the provider
+            answered with success but the answer cannot be used, so the call counts against its allowance.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /offers/booking-link:
+    post:
+      summary: Look up the booking link of one offer (called by SearchService with a 3.5 s budget)
+      description: >-
+        For providers whose search answers have a `bookingToken` and no link. The token travels in the
+        body, so that it stays out of access logs. At most one call to the provider.
+      operationId: findBookingLink
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingLinkRequest' }
+      responses:
+        '200':
+          description: The link, or `available` false when the provider has no suitable one
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingLinkResult' }
+        '400':
+          description: Problem Details, /problems/validation
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '410':
+          description: Problem Details, /problems/offer-unavailable, when the provider no longer knows the token
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: >-
+            Problem Details, /problems/provider-error. It carries `realCall: true` when the provider
+            answered with success but the answer cannot be used, so the call counts against its allowance.
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -167,6 +214,7 @@ components:
         detail: { type: string }
         instance: { type: string }
         correlationId: { type: string }
+        realCall: { type: boolean, const: true, description: only in a 502 for a call the provider charged; absent otherwise }
     ProviderSearchRequest:
       type: object
       required: [origin, destination, departureDate, passengers, cabin]
@@ -200,6 +248,14 @@ components:
             infants included, and all slices. An adapter whose provider quotes per person adds them up
         bookingType: { type: string, enum: [REDIRECT, DIRECT] }
         bookingLink: { type: string, format: uri }
+        bookingToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: '^[\x20-\x7E]+$'
+          description: >-
+            printable ASCII; present when the link is asked for with `POST /offers/booking-link`. It stays
+            between the adapter and search-service and never reaches the browser
         slices: { type: array, description: same Slice shape as C1 }
         baggage: { type: object }
     ProviderSearchResult:
@@ -211,6 +267,32 @@ components:
         offers:
           type: array
           items: { $ref: '#/components/schemas/ProviderOffer' }
+    BookingLinkRequest:
+      type: object
+      required: [bookingToken, slices]
+      properties:
+        bookingToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: '^[\x20-\x7E]+$'
+          description: the bookingToken of the offer, exactly as received
+        slices:
+          type: integer
+          minimum: 1
+          maximum: 2
+          description: directions of the trip; with 2 the link must cover both in one purchase
+    BookingLinkResult:
+      type: object
+      required: [provider, realCall, available]
+      properties:
+        provider: { type: string, enum: [IGNAV, SERPAPI, SKYROUTE_AIR] }
+        realCall: { type: boolean, description: as in ProviderSearchResult }
+        available: { type: boolean }
+        bookingLink: { type: string, format: uri, maxLength: 2048, pattern: '^https://', description: present exactly when available is true }
+      if: { properties: { available: { const: true } } }
+      then: { required: [bookingLink] }
+      else: { properties: { bookingLink: false } }
     HoldRequest:
       type: object
       required: [providerOfferId, seats, passengers]

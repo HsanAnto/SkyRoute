@@ -4,6 +4,7 @@ import static com.skyroute.search.domain.TestData.RATES;
 import static com.skyroute.search.domain.TestData.SEGMENT;
 import static com.skyroute.search.domain.TestData.SLICE;
 import static com.skyroute.search.domain.TestData.rawOffer;
+import static com.skyroute.search.domain.TestData.rawOfferWithToken;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.skyroute.search.domain.RawOffer.RawSegment;
@@ -104,7 +105,7 @@ class OfferScreeningTest {
                 "not a link"
             })
     void removesAnUnsafeBookingLinkAndKeepsTheOffer(String link) {
-        RawOffer raw = new RawOffer("x", "10", "USD", "REDIRECT", link, List.of(SLICE));
+        RawOffer raw = new RawOffer("x", "10", "USD", "REDIRECT", link, null, List.of(SLICE));
 
         OfferScreening.Result result = OfferScreening.screen(List.of(raw), RATES);
 
@@ -114,12 +115,24 @@ class OfferScreeningTest {
         assertThat(result.leftOut()).isEmpty();
     }
 
+    @Test
+    void keepsTheTokenAndDropsOneThatBreaksTheContractWithoutLosingTheOffer() {
+        RawOffer good = rawOfferWithToken("good", "10", "marker-token");
+        RawOffer broken = rawOfferWithToken("broken", "10", "t".repeat(2049));
+
+        OfferScreening.Result result = OfferScreening.screen(List.of(good, broken), RATES);
+
+        assertThat(result.usable()).hasSize(2);
+        assertThat(result.usable().getFirst().bookingToken().value()).isEqualTo("marker-token");
+        assertThat(result.usable().getLast().bookingToken()).isNull();
+    }
+
     private static RawOffer withType(String bookingType) {
-        return new RawOffer("x", "10", "USD", bookingType, null, List.of(SLICE));
+        return new RawOffer("x", "10", "USD", bookingType, null, null, List.of(SLICE));
     }
 
     private static RawOffer withSlices(List<RawSlice> slices) {
-        return new RawOffer("x", "10", "USD", "REDIRECT", null, slices);
+        return new RawOffer("x", "10", "USD", "REDIRECT", null, null, slices);
     }
 
     private static RawOffer withSegment(String flightNumber, String departure) {

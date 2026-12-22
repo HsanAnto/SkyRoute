@@ -15,12 +15,15 @@ import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.skyroute.search.application.CallAuthorization;
 import com.skyroute.search.application.CallResult;
+import com.skyroute.search.application.LinkLookup;
 import com.skyroute.search.application.OutcomeReason;
 import com.skyroute.search.application.ProviderAnswer;
 import com.skyroute.search.application.ProviderSearchPort.CallPlace;
 import com.skyroute.search.application.Reservation;
 import com.skyroute.search.config.ContextExecutor;
 import com.skyroute.search.contract.OpenApiContract;
+import com.skyroute.search.domain.BookingLink;
+import com.skyroute.search.domain.BookingToken;
 import com.skyroute.search.domain.Cabin;
 import com.skyroute.search.domain.Currency;
 import com.skyroute.search.domain.Passengers;
@@ -49,6 +52,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
@@ -63,6 +67,13 @@ class IgnavProviderClientTest {
     private static final String OFFER = """
             {"providerOfferId":"ign-1","price":{"amount":"1000.00","currency":"USD"},"bookingType":"REDIRECT",\
             "slices":[{"origin":"BOG","destination":"MAD","durationMinutes":645,"segments":[]}]}""";
+
+    private static final String LINK = "https://www.example.com/book";
+    private static final BookingToken TOKEN = new BookingToken("marker-token-001");
+
+    /** Shorter than the real ones, which WholeServiceTest measures. */
+    private static final IgnavProviderClient.Limits LIMITS =
+            new IgnavProviderClient.Limits(Duration.ofMillis(1_500), Duration.ofMillis(800), Duration.ofMillis(400));
 
     private final ExecutorService executor = ContextExecutor.create();
 
@@ -218,26 +229,76 @@ class IgnavProviderClientTest {
     }
 
     @Test
-    void anAnswerOverFiveMegabytesIsAFailedCall() {
+    void anAnswerOverFiveMegabytesFailsAndKeepsItsCount() {
         String start = "{\"provider\":\"IGNAV\",\"realCall\":true,\"offers\":[],\"filler\":\"";
         int filler = IgnavProviderClient.MAX_ANSWER_BYTES - start.length() - 2;
         answers(ok(start + "x".repeat(filler) + "\"}"));
         assertThat(search().status()).isEqualTo(ProviderStatus.OK);
 
         answers(ok(start + "x".repeat(filler + 1) + "\"}"));
-        assertFailure(search(), CallResult.FAILED, ProviderStatus.ERROR, OutcomeReason.TOO_LARGE);
+        assertFailure(search(), CallResult.UNCERTAIN, ProviderStatus.ERROR, OutcomeReason.TOO_LARGE);
     }
 
     @Test
-    void anAnswerWhoseBodyIsTooSlowStopsAtTheTimeLimit() {
+    void anAnswerWhoseBodyIsTooSlowStopsAtTheTimeLimitAndKeepsItsCount() {
         answers(ok("{\"provider\":\"IGNAV\",\"realCall\":true,\"offers\":[]}").withChunkedDribbleDelay(10, 8_000));
 
         long started = System.nanoTime();
         ProviderAnswer answer = search();
 
-        assertFailure(answer, CallResult.FAILED, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT);
+        assertFailure(answer, CallResult.UNCERTAIN, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT);
         assertThat(Duration.ofNanos(System.nanoTime() - started))
-                .isBetween(Duration.ofMillis(2_900), Duration.ofMillis(3_300));
+                .isBetween(LIMITS.search().minusMillis(100), LIMITS.search().plusMillis(300));
+    }
+
+    @Test
+    void anAnswerThatBreaksOffAfterItsStatusKeepsItsCount() throws IOException {
+        try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            executor.submit(() -> answerHalfOfTwo(server));
+            String address = "http://127.0.0.1:" + server.getLocalPort();
+
+            assertFailure(
+                    search(client(address), REQUEST),
+                    CallResult.UNCERTAIN,
+                    ProviderStatus.ERROR,
+                    OutcomeReason.CONNECTION_LOST);
+            assertThat(link(address)).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
+        }
+    }
+
+    /** Answers two requests with a status and a part of the body it announced, and closes the connection. */
+    private static Void answerHalfOfTwo(ServerSocket server) throws IOException {
+        for (int i = 0; i < 2; i++) {
+            try (Socket socket = server.accept()) {
+                byte[] request = new byte[64 * 1024];
+                String read = "";
+                // The body is one JSON object, so the request is complete with its closing brace.
+                while (!read.endsWith("}")) {
+                    int count = socket.getInputStream().read(request);
+                    if (count < 0) {
+                        break;
+                    }
+                    read += new String(request, 0, count, StandardCharsets.UTF_8);
+                }
+                socket.getOutputStream()
+                        .write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n"
+                                        + "{\"provider\":\"IGNAV\",\"realCall\":true")
+                                .getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return null;
+    }
+
+    /** Nobody can read whether a 502 that never ends was a real call; a 400 never is one. */
+    @ParameterizedTest
+    @CsvSource({"200, UNCERTAIN", "502, UNCERTAIN", "400, FAILED"})
+    void aLinkAnswerThatDoesNotEndInTimeKeepsItsCountWhenItMayHaveBeenCharged(int status, CallResult settled) {
+        linkAnswers(aResponse()
+                .withStatus(status)
+                .withBody(linkAnswer("true", LINK))
+                .withChunkedDribbleDelay(40, 8_000));
+
+        assertThat(link()).isEqualTo(LinkLookup.failed(settled));
     }
 
     @Test
@@ -273,7 +334,7 @@ class IgnavProviderClientTest {
     }
 
     @Test
-    void aConnectTimeoutWasNeverSentAndStopsAfterOneSecond() throws IOException {
+    void aConnectTimeoutWasNeverSentAndStopsBeforeTheLimitOfTheCall() throws IOException {
         // A server whose queue of waiting connections is full answers no new connection.
         try (ServerSocket full = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             List<Socket> waiting = new ArrayList<>();
@@ -282,7 +343,7 @@ class IgnavProviderClientTest {
 
             assertNeverSent("http://127.0.0.1:" + full.getLocalPort());
 
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(2_900));
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(LIMITS.search());
             for (Socket socket : waiting) {
                 socket.close();
             }
@@ -303,6 +364,158 @@ class IgnavProviderClientTest {
 
         assertThat(client.takePlace()).isPresent();
         assertThat(client.takePlace()).isEmpty();
+    }
+
+    // ---- booking links: "Settling a link lookup" of the security design, one case for each row
+
+    @Test
+    void readsALinkAndSendsTheTokenAsC2SaysWithTheCorrelationId() {
+        linkAnswers(ok(linkAnswer("true", LINK)));
+        MDC.put("correlationId", "0b0c7a52-6a5e-4a5e-9f0e-3f0f6f3f2a11");
+
+        LinkLookup found = link();
+
+        assertThat(found).isEqualTo(LinkLookup.found(CallResult.SUCCESSFUL_REAL, new BookingLink(LINK)));
+        ADAPTER.verify(
+                1,
+                postRequestedFor(urlEqualTo(IgnavProviderClient.LINK_PATH))
+                        .withHeader("X-Correlation-Id", equalTo("0b0c7a52-6a5e-4a5e-9f0e-3f0f6f3f2a11"))
+                        .withRequestBody(matchingJsonPath("$.bookingToken", equalTo(TOKEN.value())))
+                        .withRequestBody(matchingJsonPath("$.slices", equalTo("2"))));
+        String sent = ADAPTER.getAllServeEvents().getFirst().getRequest().getBodyAsString();
+        assertThat(OpenApiContract.validate("provider-internal.yaml", "BookingLinkRequest", sent))
+                .isEmpty();
+        assertThat(OpenApiContract.validate("provider-internal.yaml", "BookingLinkResult", linkAnswer("true", LINK)))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, SUCCESSFUL_REAL", "false, SIMULATED", "null, UNCERTAIN", "\"false\", UNCERTAIN"})
+    void aLinkAndNoLinkAreSettledByWhatTheAdapterSaysAboutTheCall(String realCall, CallResult settled) {
+        linkAnswers(ok(linkAnswer(realCall, LINK)));
+        assertThat(link()).isEqualTo(LinkLookup.found(settled, new BookingLink(LINK)));
+
+        linkAnswers(ok("{\"provider\":\"IGNAV\",\"realCall\":" + realCall + ",\"available\":false}"));
+        assertThat(link()).isEqualTo(LinkLookup.none(settled));
+
+        // A link that fails our check is a failed lookup, but the call was still made.
+        linkAnswers(ok(linkAnswer(realCall, "http://www.example.com/book")));
+        assertThat(link()).isEqualTo(LinkLookup.failed(settled));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "javascript:alert(1)",
+                "https://user:secret@www.example.com/book",
+                "www.example.com/book",
+                "not a link"
+            })
+    void anUnsafeLinkIsNeverGiven(String unsafe) {
+        linkAnswers(ok(linkAnswer("true", unsafe)));
+
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.SUCCESSFUL_REAL));
+    }
+
+    @Test
+    void aLinkMayHave2048CharactersAndNotOneMore() {
+        String longest = LINK + "?q=" + "x".repeat(2048 - LINK.length() - 3);
+        linkAnswers(ok(linkAnswer("true", longest)));
+        assertThat(link().link().value()).hasSize(2048);
+
+        linkAnswers(ok(linkAnswer("true", longest + "x")));
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.SUCCESSFUL_REAL));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "not json",
+                "{}",
+                "{\"provider\":\"IGNAV\",\"realCall\":false}",
+                "{\"provider\":\"IGNAV\",\"realCall\":false,\"available\":\"true\"}",
+                "{\"provider\":\"SERPAPI\",\"realCall\":false,\"available\":false}"
+            })
+    void anUnreadableLinkAnswerFailsAndKeepsItsCount(String body) {
+        linkAnswers(ok(body));
+
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
+    }
+
+    @Test
+    void aLinkAnswerThatIsTooLargeFailsAndKeepsItsCount() {
+        linkAnswers(ok("{\"provider\":\"IGNAV\",\"realCall\":false,\"available\":false,\"filler\":\""
+                + "x".repeat(IgnavProviderClient.MAX_SMALL_ANSWER_BYTES)
+                + "\"}"));
+
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
+    }
+
+    @Test
+    void anOfferTheProviderForgotIsGoneAndCountsAsAFailedCall() {
+        linkAnswers(aResponse().withStatus(410));
+
+        assertThat(link()).isEqualTo(LinkLookup.gone());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "302 |                      | FAILED",
+                "400 | {\"realCall\":true}  | FAILED",
+                "500 | {\"realCall\":true}  | FAILED",
+                "502 |                      | FAILED",
+                "502 | {\"realCall\":false} | FAILED",
+                "502 | {\"realCall\":\"true\"} | FAILED",
+                "502 | not json             | FAILED",
+                "502 | {\"realCall\":true}  | SUCCESSFUL_REAL"
+            })
+    void anErrorAnswerIsGivenBackUnlessItSaysThatTheCallWasReal(int status, String body, CallResult settled) {
+        ResponseDefinitionBuilder error = aResponse().withStatus(status).withBody(body);
+
+        linkAnswers(error);
+        assertThat(link()).isEqualTo(LinkLookup.failed(settled));
+
+        answers(error);
+        assertFailure(search(), settled, ProviderStatus.ERROR, OutcomeReason.ERROR_ANSWER);
+    }
+
+    @Test
+    void aSlowLinkStopsAtItsOwnShorterLimit() {
+        linkAnswers(ok(linkAnswer("true", LINK)).withFixedDelay(5_000));
+
+        long started = System.nanoTime();
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.FAILED));
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started))
+                .isBetween(LIMITS.link().minusMillis(100), LIMITS.link().plusMillis(250));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Fault.class,
+            names = {"EMPTY_RESPONSE", "CONNECTION_RESET_BY_PEER", "RANDOM_DATA_THEN_CLOSE"})
+    void aConnectionLostDuringALookupIsAFailedCall(Fault fault) {
+        linkAnswers(aResponse().withFault(fault));
+
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.FAILED));
+    }
+
+    @Test
+    void aLookupWhoseConnectionIsRefusedWasNeverSent() throws IOException {
+        int port;
+        try (ServerSocket free = new ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+
+        assertThat(link("http://localhost:" + port)).isEqualTo(LinkLookup.failed(CallResult.NEVER_SENT));
+    }
+
+    private static String linkAnswer(String realCall, String link) {
+        return "{\"provider\":\"IGNAV\",\"realCall\":" + realCall + ",\"available\":true,\"bookingLink\":\"" + link
+                + "\"}";
     }
 
     private static void fill(ServerSocket server, List<Socket> waiting) {
@@ -341,12 +554,25 @@ class IgnavProviderClientTest {
     }
 
     private IgnavProviderClient client(String baseUrl) {
-        return new IgnavProviderClient(
-                RestClient.builder(), URI.create(baseUrl), Duration.ofSeconds(3), Duration.ofSeconds(1), executor);
+        return new IgnavProviderClient(RestClient.builder(), URI.create(baseUrl), LIMITS, executor);
     }
 
     private static void answers(ResponseDefinitionBuilder answer) {
         ADAPTER.stubFor(post(urlEqualTo(IgnavProviderClient.SEARCH_PATH)).willReturn(answer));
+    }
+
+    private static void linkAnswers(ResponseDefinitionBuilder answer) {
+        ADAPTER.stubFor(post(urlEqualTo(IgnavProviderClient.LINK_PATH)).willReturn(answer));
+    }
+
+    private LinkLookup link() {
+        return link(ADAPTER.baseUrl());
+    }
+
+    private LinkLookup link(String baseUrl) {
+        try (CallPlace place = client(baseUrl).takePlace().orElseThrow()) {
+            return place.bookingLink(TOKEN, 2, RESERVATION);
+        }
     }
 
     private static ResponseDefinitionBuilder ok(String body) {

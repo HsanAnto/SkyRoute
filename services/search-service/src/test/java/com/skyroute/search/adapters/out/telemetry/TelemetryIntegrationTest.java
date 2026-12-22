@@ -91,7 +91,7 @@ class TelemetryIntegrationTest extends ServiceTest {
             assertThat(tag(span, "correlation.id")).as(span.getName()).isEqualTo(CORRELATION_ID);
             assertThat(span.getTraceId()).isEqualTo(spans.getFirst().getTraceId());
         });
-        assertThat(spans.toString()).doesNotContain("search:v1:", "quota:IGNAV");
+        assertThat(spans.toString()).doesNotContain("search:v2:", "quota:IGNAV");
     }
 
     @Test
@@ -157,6 +157,82 @@ class TelemetryIntegrationTest extends ServiceTest {
                         CORRELATION_ID)
                 .doesNotContain("\"reason\"");
         assertThat(lines.get(1)).contains("\"status\":\"ERROR\"", "\"reason\":\"ERROR_ANSWER\"", CORRELATION_ID);
+        assertThat(output.getAll()).doesNotContain("body of the adapter");
+    }
+
+    @Test
+    void thePressMetricsArePublishedApartFromThoseOfTheSearches() {
+        adapterAnswersLinks(linkFound());
+        String offerId = offerId(0);
+        double searches = calls();
+
+        press(offerId);
+        press(offerId);
+        adapterAnswersLinks(aResponse().withStatus(500));
+        press(offerId(1));
+
+        String metrics = prometheus();
+        assertThat(metrics)
+                .contains("skyroute_booking_link_presses_total{provider=\"IGNAV\",result=\"found\"}")
+                .contains("skyroute_booking_link_presses_total{provider=\"IGNAV\",result=\"stored\"}")
+                .contains("skyroute_booking_link_presses_total{provider=\"IGNAV\",result=\"failed\"}")
+                .containsPattern("skyroute_booking_link_duration_seconds_bucket\\{provider=\"IGNAV\",le=\"[0-9.]+\"}")
+                .contains("skyroute_redis_failures_total{operation=\"claim\"}")
+                .contains("skyroute_redis_failures_total{operation=\"follow\"}")
+                .contains("skyroute_redis_failures_total{operation=\"finish\"}");
+        assertThat(metrics).as("no second timer for the span").doesNotContain("\nbooking_link");
+        assertThat(calls()).as("a link lookup is not a search").isEqualTo(searches);
+    }
+
+    @Test
+    void everySpanOfAPressCarriesTheCorrelationIdAndTheSameTrace() {
+        adapterAnswersLinks(linkFound());
+        String offerId = offerId(0);
+        recorder.clear(tracing);
+
+        press(offerId);
+
+        List<SpanData> spans = recorder.spans(tracing);
+        assertThat(redisSpans(spans))
+                .as("read, claim, reserve, settle and finish")
+                .hasSize(5);
+        assertThat(spans).filteredOn(span -> span.getName().equals("http post")).hasSize(1);
+        assertThat(spans).allSatisfy(span -> {
+            assertThat(tag(span, "correlation.id")).as(span.getName()).isEqualTo(CORRELATION_ID);
+            assertThat(span.getTraceId()).isEqualTo(spans.getFirst().getTraceId());
+        });
+        assertThat(spans)
+                .filteredOn(span -> span.getName().equals("booking.link"))
+                .singleElement()
+                .satisfies(span -> {
+                    assertThat(tag(span, "provider")).isEqualTo("IGNAV");
+                    assertThat(tag(span, "result")).isEqualTo("found");
+                    assertThat(tag(span, "waited")).isEqualTo("false");
+                    assertThat(span.getStatus().getStatusCode()).isNotEqualTo(StatusCode.ERROR);
+                });
+    }
+
+    @Test
+    void oneLogLineTellsTheResultOfEachPress(CapturedOutput output) {
+        adapterAnswersLinks(aResponse().withStatus(500).withBody("body of the adapter"));
+        press(offerId(0));
+        adapterAnswersLinks(linkFound());
+        press(offerId(1));
+
+        List<String> lines = output.getAll()
+                .lines()
+                .filter(line -> line.contains("\"message\":\"booking link\""))
+                .toList();
+
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(0)).contains("\"level\":\"WARN\"", "\"result\":\"FAILED\"", CORRELATION_ID);
+        assertThat(lines.get(1))
+                .contains(
+                        "\"provider\":\"IGNAV\"",
+                        "\"result\":\"FOUND\"",
+                        "\"waited\":false",
+                        "\"latencyMs\":",
+                        CORRELATION_ID);
         assertThat(output.getAll()).doesNotContain("body of the adapter");
     }
 

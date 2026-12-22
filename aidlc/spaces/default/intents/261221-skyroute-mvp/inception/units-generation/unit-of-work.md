@@ -110,7 +110,7 @@ Rules for every Unit:
 
 **Description**: `search-service` extended to three providers (phase 2).
 
-**Responsibilities**: parallel fan-out to Ignav, SerpApi and SkyRoute Air with a 3 s budget each, retry only after a fast failure, overall 4 s deadline (FR3.2, D1); circuit breaker per provider; `COMPLETE`, `PARTIAL`, all-failed `503` and all-quota answers (FR3.3, FR3.4, D4); SkyRoute Air never cached; grouping by itinerary fingerprint (FR5.1); Cheapest, Fastest and Best tags with configurable weights (FR5.2, FR5.3); deterministic ordering (FR5.4); per-provider metrics (FR16.3); k6 search test with one provider failing (NFR1).
+**Responsibilities**: parallel fan-out to Ignav, SerpApi and SkyRoute Air with a 4 s budget each, retry only after a fast failure, inside the gateway limit of 5 s (FR3.2, D1; corrected in U3); circuit breaker per provider; `COMPLETE`, `PARTIAL`, all-failed `503` and all-quota answers (FR3.3, FR3.4, D4); SkyRoute Air never cached; grouping by itinerary fingerprint (FR5.1); Cheapest, Fastest and Best tags with configurable weights (FR5.2, FR5.3); deterministic ordering (FR5.4); per-provider metrics (FR16.3); k6 search test with one provider failing (NFR1).
 
 **Deployment model**: standalone (same service as U2).
 

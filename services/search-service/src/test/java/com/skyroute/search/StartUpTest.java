@@ -26,6 +26,8 @@ class StartUpTest {
                 "skyroute.search.ignav.failed-call-cap=-1  | skyroute.search.ignav.failedCallCap",
                 "skyroute.search.ignav.cut-off-percent=101 | skyroute.search.ignav.cutOffPercent",
                 "skyroute.search.ignav.daily-cap=many      | skyroute.search.ignav.daily-cap",
+                "skyroute.search.ignav.search-timeout=1s   | PROVIDER_SEARCH_TIMEOUT_MS",
+                "skyroute.search.ignav.link-timeout=1s     | PROVIDER_LINK_TIMEOUT_MS",
                 "skyroute.search.ignav.base-url=           | skyroute.search.ignav.baseUrl",
                 "skyroute.search.exchange-rates-file=      | skyroute.search.exchangeRatesFile",
                 "skyroute.search.exchange-rates-file=absent.yaml | absent.yaml: exchange-rate file not found"
