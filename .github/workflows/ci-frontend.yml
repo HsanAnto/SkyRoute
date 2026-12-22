@@ -64,15 +64,30 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
+      # The image holds only the built files, so its own scan does not see the packages they were built from.
+      - name: Trivy on the packages the app ships (critical findings with a fix fail the build)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: frontend/package-lock.json
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
       - name: Lint (ESLint)
         run: npm run lint
       - name: Formatting (Prettier)
         run: npm run format:check
+      - name: Types of the browser tests
+        run: npm run e2e:types
       - name: Tests with coverage (Vitest, Angular Testing Library)
         run: npm run test:coverage
       - name: Production build
         run: npm run build
-      - name: Accessibility of S0 on the built app (axe)
+      - name: No script inside the built page
+        run: node scripts/check-index.mjs
+      - name: Accessibility of the search page on the built app (axe)
         run: |
           set -euo pipefail
           python3 -m http.server 4200 --bind 127.0.0.1 --directory dist/skyroute-frontend/browser >/dev/null 2>&1 &
@@ -83,6 +98,8 @@ jobs:
             --chromedriver-path "$CHROMEWEBDRIVER/chromedriver"
       - name: Build image
         run: docker build -t skyroute/frontend:ci .
+      - name: Container check (headers, compression, cache rules, missing files, refused addresses)
+        run: bash scripts/check-container.sh skyroute/frontend:ci
       - name: Trivy (critical findings with a fix fail the build)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

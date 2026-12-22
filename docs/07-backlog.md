@@ -37,15 +37,15 @@ The MVP is phases 0 to 3 (11.5 weeks). Phases run in order: a phase's production
 ## Phase 1 - Search with one provider
 
 **Backend**
-- [ ] F1-1 `search-service`: `POST /api/v1/searches` endpoint and the common `Offer` model.
-- [ ] F1-2 Airport autocomplete backed by an open dataset (trim candidate: a static airport list).
-- [ ] F1-3 `provider-ignav`: adapter tested with WireMock; API key from an environment variable; WireMock by default in `local` and `test`.
-- [ ] F1-4 Per-provider Redis cache, the Ignav lifetime quota counter and the daily cap.
+- [x] F1-1 `search-service`: `POST /api/v1/searches` endpoint and the common `Offer` model.
+- [x] F1-2 Airport autocomplete backed by an open dataset (trim candidate: a static airport list).
+- [x] F1-3 `provider-ignav`: adapter tested with WireMock; API key from an environment variable; WireMock by default in `local` and `test`.
+- [x] F1-4 Per-provider Redis cache, the Ignav lifetime quota counter and the daily cap.
 
 **Frontend**
-- [ ] F1-5 Search form (origin and destination autocomplete, dates, passengers, cabin).
-- [ ] F1-6 Results list: price, times, duration, stops, airline.
-- [ ] F1-7 "Book on..." button that opens the provider's link.
+- [x] F1-5 Search form (origin and destination autocomplete, dates, passengers, cabin).
+- [x] F1-6 Results list: price, times, duration, stops, airline.
+- [x] F1-7 "Book on..." button that opens the provider's link.
 
 **Phase demo:** search BOG to MAD and see real prices.
 

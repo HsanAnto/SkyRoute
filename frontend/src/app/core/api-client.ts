@@ -25,6 +25,8 @@ export class ApiError extends Error {
     readonly status: number | null,
     readonly correlationId: string,
     readonly problemType: string | null = null,
+    /** Names of the fields a `400` refused, for example `departureDate`; empty for every other failure. */
+    readonly refusedFields: readonly string[] = [],
   ) {
     super(
       `API call failed (${kind}${status === null ? '' : ` ${status}`}), correlation ID ${correlationId}`,
@@ -55,19 +57,37 @@ export class ApiClient {
       'Content-Type': 'application/json',
       [CORRELATION_HEADER]: sentId,
     });
-    return this.http
-      .post<T>(`${this.config.apiBaseUrl}${path}`, body, { headers, observe: 'response' })
-      .pipe(
-        timeout({ first: API_TIMEOUT_MS }),
-        map((response: HttpResponse<T>) => {
-          const correlationId = echoedId(response.headers) ?? sentId;
-          if (response.status !== 200 || response.body === null) {
-            throw new ApiError('problem', response.status, correlationId);
-          }
-          return { body: response.body, correlationId };
-        }),
-        catchError((error: unknown) => throwError(() => toApiError(error, sentId))),
-      );
+    return this.answer(
+      this.http.post<T>(this.address(path), body, { headers, observe: 'response' }),
+      sentId,
+    );
+  }
+
+  get<T>(path: string, query: Readonly<Record<string, string>>): Observable<ApiResponse<T>> {
+    const sentId = this.newCorrelationId();
+    const headers = new HttpHeaders({ [CORRELATION_HEADER]: sentId });
+    return this.answer(
+      this.http.get<T>(this.address(path), { headers, params: query, observe: 'response' }),
+      sentId,
+    );
+  }
+
+  private address(path: string): string {
+    return `${this.config.apiBaseUrl}${path}`;
+  }
+
+  private answer<T>(call: Observable<HttpResponse<T>>, sentId: string): Observable<ApiResponse<T>> {
+    return call.pipe(
+      timeout({ first: API_TIMEOUT_MS }),
+      map((response) => {
+        const correlationId = echoedId(response.headers) ?? sentId;
+        if (response.status !== 200 || response.body === null) {
+          throw new ApiError('problem', response.status, correlationId);
+        }
+        return { body: response.body, correlationId };
+      }),
+      catchError((error: unknown) => throwError(() => toApiError(error, sentId))),
+    );
   }
 }
 
@@ -87,13 +107,33 @@ function toApiError(error: unknown, sentId: string): ApiError {
     if (error.status === 0) {
       return new ApiError('network', null, sentId);
     }
-    const problem = error.error as { type?: unknown; correlationId?: unknown } | null;
+    const problem = error.error as {
+      type?: unknown;
+      correlationId?: unknown;
+      errors?: unknown;
+    } | null;
     const bodyId =
       problem && typeof problem.correlationId === 'string' && UUID.test(problem.correlationId)
         ? problem.correlationId.toLowerCase()
         : null;
     const type = problem && typeof problem.type === 'string' ? problem.type : null;
-    return new ApiError('problem', error.status, echoedId(error.headers) ?? bodyId ?? sentId, type);
+    return new ApiError(
+      'problem',
+      error.status,
+      echoedId(error.headers) ?? bodyId ?? sentId,
+      type,
+      error.status === 400 ? fieldNames(problem?.errors) : [],
+    );
   }
   return new ApiError('network', null, sentId);
+}
+
+/** Only the names: the API's messages are written for developers and are not shown (R5). */
+function fieldNames(errors: unknown): readonly string[] {
+  if (!Array.isArray(errors)) {
+    return [];
+  }
+  return errors
+    .map((entry: { field?: unknown } | null) => entry?.field)
+    .filter((field): field is string => typeof field === 'string');
 }

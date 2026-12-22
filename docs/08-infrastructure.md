@@ -68,10 +68,10 @@ A personal project does not need to run around the clock.
 | Workflow | Trigger | Steps |
 | --- | --- | --- |
 | `ci-<service>.yml` | Every pull request and push to `main`; the work runs only when the service's folder, its contracts or the workflow changed | Spotless check, build, unit, architecture and integration tests, JaCoCo coverage floors, image build and Trivy scan (critical findings with a fix fail) |
-| `ci-frontend.yml` | Same, for `frontend/**` | Lint, tests with coverage, axe accessibility check, build |
+| `ci-frontend.yml` | Same, for `frontend/**` | Trivy scan of the npm packages the app ships (critical findings with a fix fail), lint, tests with coverage, build, no script inside the built page, axe accessibility check, image build, check of the finished container (headers, compression, cache rules, refused addresses) and Trivy scan of the image |
 | `secret-scan.yml` | Every pull request and push to `main` | `gitleaks` across the whole repository |
 | `sonar.yml` | Every pull request and push to `main` | Runs the tests of every service and the frontend, then one SonarCloud analysis of the whole repository with all JaCoCo and frontend coverage reports. `.claude/`, `aidlc/` and `docs/` are excluded (framework files, workflow records and documentation, not project code) |
-| `e2e.yml` | Pull requests to `main` | Starts the stack with Compose and runs `scripts/verify.sh`; Playwright joins in phase 1 |
+| `e2e.yml` | Pull requests to `main` | Starts the stack with Compose and runs `scripts/verify.sh`, then the Playwright tests of `frontend/e2e/` in Chromium and Firefox on the same stack. When one fails, its report is kept for 7 days |
 | `image-scan.yml` | Weekly, or manual | Trivy report on the pinned third-party images of the Compose stack, read from the Compose file (report only) |
 | `deploy.yml` | `v*` tags or manual dispatch (phase 5) | Images to ECR, `terraform apply`, deployment to ECS and S3 |
 
@@ -80,5 +80,5 @@ A personal project does not need to run around the clock.
 - Retries: Maven retries its libraries by itself, also after a `429`, but the Maven Wrapper tries the download of Maven only once. `scripts/retry-download.sh` therefore repeats that download and the image builds, up to 3 times with waits of 10 s and 20 s. It is never used for tests.
 - The SonarCloud analysis waits for the quality gate: a failed gate fails the `sonarcloud` check and blocks the merge.
 - Dependabot proposes minor and patch updates monthly, in one grouped pull request per ecosystem (Maven, npm, Docker, Docker Compose, GitHub Actions). Major versions are ignored and only change through a deliberate decision and an ADR. nginx also ignores minor versions, to stay on its stable line. Security updates are not limited by these rules. Dependabot has no security updates for Docker and Docker Compose images, so Trivy covers those.
-- SonarCloud uses one project for the repository, with Automatic Analysis disabled; the analysis needs the `SONAR_TOKEN` secret and the `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION` repository variables, and is skipped with a notice without them. Settings are in `sonar-project.properties`.
+- SonarCloud uses one project for the repository, with Automatic Analysis disabled; the analysis needs the `SONAR_TOKEN` secret and the `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION` repository variables. When any of them is missing, the `sonarcloud` check fails on pull requests from this repository, and the analysis is skipped with a notice on pull requests from forks and on pushes to `main`. Settings are in `sonar-project.properties`.
 - AWS credentials in GitHub Actions use **OIDC** (no long-lived access keys).

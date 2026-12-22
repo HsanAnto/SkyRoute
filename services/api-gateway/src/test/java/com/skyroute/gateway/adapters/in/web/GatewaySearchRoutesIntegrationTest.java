@@ -48,7 +48,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** The routes of search-service, its connection pool, and offer IDs in spans (NFR9.3, NFR15.1, NFR16.3, C8). */
+/**
+ * The routes of search-service, its connection pool, and what spans and logs never hold: offer IDs and typed text (NFR9.3,
+ * NFR15.1, NFR15.2, NFR16.3, C8).
+ */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "management.tracing.export.otlp.enabled=false")
@@ -212,6 +215,41 @@ class GatewaySearchRoutesIntegrationTest {
     }
 
     @Test
+    void theTypedTextOfAirportsReachesSearchServiceButNoSpan() throws Exception {
+        List<SpanData> spans =
+                spansOf(() -> get("/api/v1/airports?query=zzmarker").statusCode(), 200);
+
+        assertThat(SEARCH_STUB.getAllServeEvents())
+                .singleElement()
+                .satisfies(
+                        event -> assertThat(event.getRequest().getUrl()).isEqualTo("/api/v1/airports?query=zzmarker"));
+        assertThat(spans).allSatisfy(span -> assertThat(span.toString()).contains("/api/v1/airports"));
+    }
+
+    @Test
+    void theTypedTextOfAirportsReachesNoSpanAndNoLogWhenTheRouteFails(CapturedOutput output) throws Exception {
+        SEARCH_STUB.stubFor(any(anyUrl()).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+        List<String> answers = new CopyOnWriteArrayList<>();
+
+        spansOf(
+                () -> {
+                    HttpResponse<String> answer = get("/api/v1/airports?query=zzmarker");
+                    answers.add(answer.body());
+                    return answer.statusCode();
+                },
+                500);
+
+        assertThat(output)
+                .contains("Routing failed with 500", "PrematureCloseException", "stack_trace")
+                .doesNotContain("zzmarker");
+        assertThat(answers).singleElement().satisfies(body -> {
+            assertThat(body).contains("\"instance\":\"/api/v1/airports\"").doesNotContain("zzmarker");
+            assertThat(OpenApiContract.validate("public-search.yaml", "Problem", body))
+                    .isEmpty();
+        });
+    }
+
+    @Test
     void noOfferIdReachesTheLogOrTheAnswerWhenSearchServiceDropsTheConnection(CapturedOutput output) throws Exception {
         SEARCH_STUB.stubFor(any(anyUrl()).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
 
@@ -229,7 +267,7 @@ class GatewaySearchRoutesIntegrationTest {
                 .doesNotContain("secret-offer-id");
     }
 
-    /** The server and client span of one request for offer details, checked for the ID and the correlation ID. */
+    /** The server and client span of one request for offer details. */
     private List<SpanData> spansOf(int expectedStatus) throws Exception {
         return spansOf(
                 () -> get("/api/v1/offers/secret-offer-id?currency=USD&adults=1")
@@ -237,6 +275,7 @@ class GatewaySearchRoutesIntegrationTest {
                 expectedStatus);
     }
 
+    /** The server and client span of a request, checked for what they never hold and for the correlation ID. */
     private List<SpanData> spansOf(Callable<Integer> request, int expectedStatus) throws Exception {
         tracing.forceFlush().join(5, TimeUnit.SECONDS);
         recorder.spans.clear();
@@ -251,8 +290,8 @@ class GatewaySearchRoutesIntegrationTest {
         assertThat(spans).hasSize(2);
         assertThat(spans).allSatisfy(span -> {
             // The text of a recorded exception is in the events, which are part of the text of a span.
-            assertThat(span.toString()).doesNotContain("secret-offer-id");
-            assertThat(span.getEvents().toString()).doesNotContain("secret-offer-id");
+            assertThat(span.toString()).doesNotContain("secret-offer-id", "zzmarker");
+            assertThat(span.getEvents().toString()).doesNotContain("secret-offer-id", "zzmarker");
             assertThat(span.getAttributes().get(AttributeKey.stringKey("correlation.id")))
                     .isNotNull();
         });

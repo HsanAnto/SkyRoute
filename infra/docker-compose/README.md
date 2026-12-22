@@ -19,7 +19,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 
 | URL | What |
 | --- | --- |
-| http://localhost:4200 | Frontend (skeleton check page) |
+| http://localhost:4200 | Frontend (search page) |
 | http://localhost:8080 | api-gateway (`/api/v1/airports`, `/api/v1/searches`, `/api/v1/offers/{offerId}` and its `/booking-link`); port from `GATEWAY_PORT` |
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |
@@ -138,11 +138,14 @@ each use of Redis is abandoned after 200 ms.
 From the repository root:
 
 ```bash
-bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, the stored result, booking links, a Redis restart and the failure path
+bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, no typed airport text in traces, the stored result, booking links, a Redis restart and the failure path
 bash scripts/measure-search.sh  # cached search, airports, offer details, a known link, large results and 20 searches at once; prints p50 and p95 (local only)
 ```
 
 Both stop before doing anything when real Ignav calls are on, or when they cannot tell.
+
+The browser tests run against the same running stack, from the `frontend` folder: `npm run e2e` (see
+`frontend/README.md`). They stop in the same way when real Ignav calls are on.
 
 ## Health
 
@@ -151,3 +154,6 @@ Each service has a Docker health check and starts only when the service it calls
 start, because it also runs without it. The Collector image
 has no shell, so it has no Docker health check; `verify.sh` checks its health extension instead. A container
 that is not healthy is named by `docker compose ps`.
+
+A `frontend` that keeps restarting has refused `API_BASE_URL` or `OTLP_TRACES_URL`:
+`docker compose --profile apps logs frontend` names the setting.

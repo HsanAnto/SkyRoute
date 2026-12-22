@@ -1,0 +1,439 @@
+{
+  "stage": "code-generation",
+  "unit": "u4-search-ui",
+  "version": 1,
+  "writes": [
+    {
+      "path": ".github/workflows/ci-frontend.yml"
+    },
+    {
+      "path": ".github/workflows/e2e.yml"
+    },
+    {
+      "path": "README.md"
+    },
+    {
+      "path": "docs/02-architecture.md"
+    },
+    {
+      "path": "docs/06-non-functional-requirements.md"
+    },
+    {
+      "path": "docs/07-backlog.md"
+    },
+    {
+      "path": "docs/08-infrastructure.md"
+    },
+    {
+      "path": "docs/learning/phase-1-playwright-on-compose.md"
+    },
+    {
+      "path": "docs/learning/phase-1-signal-forms.md"
+    },
+    {
+      "path": "docs/learning/phase-1-vitest-and-testing-library.md"
+    },
+    {
+      "path": "frontend/.dockerignore"
+    },
+    {
+      "path": "frontend/.gitignore"
+    },
+    {
+      "path": "frontend/README.md"
+    },
+    {
+      "path": "frontend/angular.json"
+    },
+    {
+      "path": "frontend/docker/docker-entrypoint.sh"
+    },
+    {
+      "path": "frontend/docker/nginx.conf"
+    },
+    {
+      "path": "frontend/e2e/flows/failures.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/flows/keyboard.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/flows/search.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/measurements/measurements.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/pages/accessibility.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/pages/layout.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/pages/safety.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/start-check/first-test/first-test.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/start-check/playwright.config.ts"
+    },
+    {
+      "path": "frontend/e2e/start-check/start-check.spec.ts"
+    },
+    {
+      "path": "frontend/e2e/support/global-setup.ts"
+    },
+    {
+      "path": "frontend/e2e/support/mode-check.ts"
+    },
+    {
+      "path": "frontend/e2e/support/node.d.ts"
+    },
+    {
+      "path": "frontend/e2e/support/pages.ts"
+    },
+    {
+      "path": "frontend/e2e/support/test.ts"
+    },
+    {
+      "path": "frontend/eslint.config.js"
+    },
+    {
+      "path": "frontend/package-lock.json"
+    },
+    {
+      "path": "frontend/package.json"
+    },
+    {
+      "path": "frontend/playwright.config.ts"
+    },
+    {
+      "path": "frontend/public/licenses/Apache-2.0.txt"
+    },
+    {
+      "path": "frontend/public/licenses/OFL-1.1.txt"
+    },
+    {
+      "path": "frontend/public/licenses/README.txt"
+    },
+    {
+      "path": "frontend/scripts/check-container.sh"
+    },
+    {
+      "path": "frontend/scripts/check-index.mjs"
+    },
+    {
+      "path": "frontend/src/_theme-colors.scss"
+    },
+    {
+      "path": "frontend/src/app/app.config.ts"
+    },
+    {
+      "path": "frontend/src/app/app.routes.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/app.routes.ts"
+    },
+    {
+      "path": "frontend/src/app/core/api-client.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/core/api-client.ts"
+    },
+    {
+      "path": "frontend/src/app/core/telemetry.service.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/core/telemetry.service.ts"
+    },
+    {
+      "path": "frontend/src/app/results/booking-link.service.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/booking-link.service.ts"
+    },
+    {
+      "path": "frontend/src/app/results/booking-links.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/booking-links.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offer-check.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/booking-action.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/booking-action.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/offer-card.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/offer-list.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/offer-list.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/offer-title.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/price-block.ts"
+    },
+    {
+      "path": "frontend/src/app/results/offers/slice-row.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/loading-cards.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/results-page.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/results-page.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/results-state.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/results-status.ts"
+    },
+    {
+      "path": "frontend/src/app/results/results-page/search-summary.ts"
+    },
+    {
+      "path": "frontend/src/app/results/search.service.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/results/search.service.ts"
+    },
+    {
+      "path": "frontend/src/app/results/waiting-tab.ts"
+    },
+    {
+      "path": "frontend/src/app/search/airports.service.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/search/airports.service.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/airport-field.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/calendar-date-adapter.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/choice-fields.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/passenger-panel.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/passenger-picker.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/search-form.scss"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/search-form.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/search-form.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/swap-button.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/travel-dates.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-form/trip-type-field.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-page/form-start.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-page/search-page.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/search/search-page/search-page.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/fallback-page/fallback-page.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/fallback-page/fallback-page.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/format/formats.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/format/formats.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/format/pipes.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/format/today.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/icon/icon.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/icon/icon.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/live-region/live-region.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/live-region/live-region.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/navigation/idle-preloading.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/navigation/idle-preloading.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/navigation/opened-first.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/notice/notice.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/notice/notice.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/page-messages.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/calendar-date.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/calendar-date.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/refusal.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search-address.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search-address.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search-messages.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search-rules.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search-rules.ts"
+    },
+    {
+      "path": "frontend/src/app/shared/search/search.model.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/money.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/money.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/search-button.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/search.model.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/skeleton-check-page.spec.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/skeleton-check-page.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/status-region.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/stub-offer-item.ts"
+    },
+    {
+      "path": "frontend/src/app/skeleton-check/stub-offer-list.ts"
+    },
+    {
+      "path": "frontend/src/styles.scss"
+    },
+    {
+      "path": "frontend/src/testing/answers.ts"
+    },
+    {
+      "path": "frontend/src/testing/api.ts"
+    },
+    {
+      "path": "frontend/src/testing/bookings.ts"
+    },
+    {
+      "path": "frontend/src/testing/contract.spec.ts"
+    },
+    {
+      "path": "frontend/src/testing/contract.ts"
+    },
+    {
+      "path": "frontend/src/testing/fake-tab.ts"
+    },
+    {
+      "path": "frontend/src/testing/pages.ts"
+    },
+    {
+      "path": "frontend/src/testing/search-form.ts"
+    },
+    {
+      "path": "frontend/src/testing/searches.ts"
+    },
+    {
+      "path": "frontend/src/testing/yaml-files.d.ts"
+    },
+    {
+      "path": "frontend/tsconfig.app.json"
+    },
+    {
+      "path": "frontend/tsconfig.e2e.json"
+    },
+    {
+      "path": "frontend/vitest.config.ts"
+    },
+    {
+      "path": "infra/docker-compose/README.md"
+    },
+    {
+      "path": "scripts/verify.sh"
+    },
+    {
+      "path": "services/api-gateway/README.md"
+    },
+    {
+      "path": "services/api-gateway/src/main/java/com/skyroute/gateway/adapters/in/web/GatewayProblemHandler.java"
+    },
+    {
+      "path": "services/api-gateway/src/main/java/com/skyroute/gateway/adapters/in/web/OfferErrorWebFilter.java"
+    },
+    {
+      "path": "services/api-gateway/src/main/java/com/skyroute/gateway/adapters/in/web/OfferPath.java"
+    },
+    {
+      "path": "services/api-gateway/src/main/java/com/skyroute/gateway/config/CorrelationTelemetryConfiguration.java"
+    },
+    {
+      "path": "services/api-gateway/src/test/java/com/skyroute/gateway/adapters/in/web/GatewaySearchRoutesIntegrationTest.java"
+    },
+    {
+      "path": "services/api-gateway/src/test/java/com/skyroute/gateway/adapters/in/web/OfferPathTest.java"
+    },
+    {
+      "path": "sonar-project.properties"
+    }
+  ]
+}

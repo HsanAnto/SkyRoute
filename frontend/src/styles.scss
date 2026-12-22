@@ -1,37 +1,99 @@
-// Include theming for Angular Material with `mat.theme()`.
-// This Sass mixin will define CSS variables that are used for styling Angular Material
-// components according to the Material 3 design spec.
-// Learn more about theming and how to use it for your application's
-// custom components at https://material.angular.dev/guide/theming
+// SkyRoute theme: Material 3 with the approved colors, light and dark (design-system-mapping.md, section 1).
+// The palettes in _theme-colors.scss were generated once from the seed colors; the overrides below set the exact
+// approved values, which the generator only comes close to.
 @use '@angular/material' as mat;
+@use 'theme-colors' as skyroute;
+
+// One file with Latin letters and weight as its only axis (NFR1.5). `swap` shows the text before the font arrives.
+@font-face {
+  font-family: 'Roboto Flex Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 1000;
+  src: url('@fontsource-variable/roboto-flex/files/roboto-flex-latin-wght-normal.woff2')
+    format('woff2-variations');
+}
 
 html {
+  // Follows the system setting, also for the panels that Material places outside the app element.
+  color-scheme: light dark;
   height: 100%;
+
   @include mat.theme(
     (
       color: (
-        primary: mat.$azure-palette,
-        tertiary: mat.$blue-palette,
+        primary: skyroute.$primary-palette,
+        tertiary: skyroute.$tertiary-palette,
       ),
-      typography: Roboto,
+      typography: (
+        plain-family: (
+          'Roboto Flex Variable',
+          Roboto,
+          sans-serif,
+        ),
+        brand-family: (
+          'Roboto Flex Variable',
+          Roboto,
+          sans-serif,
+        ),
+      ),
       density: 0,
     )
   );
+  @include mat.theme-overrides(
+    (
+      primary: light-dark(#0b5cad, #9ccbff),
+      on-primary: light-dark(#ffffff, #00315f),
+      tertiary: light-dark(#8a4b00, #ffb870),
+      tertiary-container: light-dark(#ffe8cc, #3a2500),
+      on-tertiary-container: light-dark(#8a4b00, #ffb870),
+      error: light-dark(#b3261e, #f2b8b5),
+      background: light-dark(#ffffff, #121417),
+      surface: light-dark(#ffffff, #121417),
+      surface-variant: light-dark(#f1f4f8, #1d2126),
+      on-background: light-dark(#1a1c1e, #e2e2e6),
+      on-surface: light-dark(#1a1c1e, #e2e2e6),
+      outline: light-dark(#6f7780, #8c939c),
+    )
+  );
+  // Material shows keyboard focus with a light shade only; a ring is visible in both modes (NFR14.2).
+  @include mat.strong-focus-indicators(
+    (
+      border-color: var(--mat-sys-primary),
+      border-width: 2px,
+    )
+  );
+
+  --sr-card-radius: 12px;
 }
 
 body {
-  // Light and dark follow the system setting; AppShell mirrors it on its host element.
-  color-scheme: light dark;
-
-  // Set a default background, font and text colors for the application using
-  // Angular Material's system-level CSS variables. Learn more about these
-  // variables at https://material.angular.dev/guide/system-variables
+  margin: 0;
+  height: 100%;
   background-color: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);
   font: var(--mat-sys-body-medium);
-
-  // Reset the user agent margin.
-  margin: 0;
-  height: 100%;
 }
-/* You can add global styles to this file, and also import other style files */
+
+a {
+  color: var(--mat-sys-primary);
+}
+
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+
+// Read by screen readers only.
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

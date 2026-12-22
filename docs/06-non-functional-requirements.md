@@ -17,7 +17,7 @@
 | Observability | Every request is traceable end to end through a correlation ID, from the browser to the last service | Trace visible in Jaeger (or X-Ray); `verify.sh` finds it by `correlation.id` |
 | Quality | At least 80% line coverage of each service's domain layer and at least 70% of each service as a whole; no blocking static-analysis issues; formatting and lint clean | JaCoCo floors, SonarCloud, Spotless and ESLint in CI |
 | Maintainability | Every service starts with `docker compose up` and has its own README | Pull request review |
-| Accessibility | Frontend works with the keyboard alone, meets WCAG 2.1 AA contrast and never shows status by color alone | axe in CI with no serious or critical violations |
+| Accessibility | Frontend works with the keyboard alone, meets WCAG 2.1 AA contrast and never shows status by color alone | axe in CI with no serious or critical violations: the built search page, and five states of both pages in light and dark (Playwright) |
 | Resources | The full phase 3 stack runs on a 16 GB machine | Every container has a memory limit, the sum stays under 8 GB (checked by `verify.sh`); each Spring Boot service has a 384 MB heap cap |
 | Cost | Zero spend in the MVP: no paid provider plan and no cloud resource. From phase 5, AWS spending is controlled | Quota counters and daily caps; AWS Budgets alert; services can be scaled to zero (`desired_count = 0`) |
 
@@ -30,7 +30,7 @@
 | Integration | Spring Boot Test, Testcontainers (PostgreSQL, Redis; LocalStack from phase 3) | Repositories, messaging, concurrency. No in-memory database substitutes |
 | Contract | WireMock (external providers), validation against the OpenAPI files in `contracts/` | Adapters and public API |
 | Frontend | Vitest with Angular Testing Library | Components and services |
-| End-to-end | `scripts/verify.sh` (phase 0), then Playwright, growing per phase: search in phase 1, comparison in phase 2, booking in phase 3 | Against the Compose stack on every pull request to `main` |
+| End-to-end | `scripts/verify.sh`, then Playwright in Chromium and Firefox (Safari is not checked), growing per phase: search in phase 1, comparison in phase 2, booking in phase 3 | Against the Compose stack on every pull request to `main` |
 | Load | k6 | Search in phase 2, seat hold in phase 3 |
 
 Test-first for domain logic and for the critical behaviors (seat concurrency, idempotency, outbox, partial results); test-after for adapters and the frontend. Automated tests never call real provider APIs.

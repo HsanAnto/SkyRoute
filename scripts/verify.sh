@@ -5,9 +5,9 @@
 #
 # Steps: real Ignav calls are off, order of the time limits, memory limits, start core (healthy within 180 s), start
 # apps and observability (healthy within 5 minutes), Redis memory settings, airports, search through the gateway, only
-# simulated calls, its trace in Jaeger by correlation ID, the same search from the store and its offer details, booking
-# links on request, counters and recovery after a Redis restart, failure path with the adapter stopped, container memory
-# use. Exits non-zero on any failure. The stack is left running; tear it down with
+# simulated calls, its trace in Jaeger by correlation ID, no typed airport text in the traces, the same search from the
+# store and its offer details, booking links on request, counters and recovery after a Redis restart, failure path with
+# the adapter stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
 #
 # It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh).
@@ -106,9 +106,10 @@ clear_stored_results() {
   done
 }
 
-# GETs a path of the public API. Sets STATUS and BODY.
+# GETs a path of the public API, with the given correlation ID when there is one. Sets STATUS and BODY.
 get() {
-  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 "$GATEWAY_URL$1" || true)"
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 ${2:+-H "X-Correlation-Id: $2"} \
+    "$GATEWAY_URL$1" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
 }
 
@@ -128,6 +129,20 @@ adapter_calls() {
       /^skyroute_ignav_calls_seconds_count\{/ && index($0, wanted) { sum += $NF }
       END { printf "%d\n", sum }'
 }
+
+# Prints the traces with this correlation ID. Jaeger v2 serves only the api_v3 query API (OTLP JSON); service names are
+# resource attributes.
+traces_of() {
+  curl -sS --max-time 5 -G "$JAEGER_URL/api/v3/traces" \
+    --data-urlencode "query.service_name=api-gateway" \
+    --data-urlencode "query.attributes={\"correlation.id\":\"$1\"}" \
+    --data-urlencode "query.start_time_min=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)" \
+    --data-urlencode "query.start_time_max=$(date -u -d '+1 minute' +%Y-%m-%dT%H:%M:%SZ)" \
+    --data-urlencode "query.search_depth=5" || true
+}
+
+# Counts the spans of a kind in these traces: 2 is a server span and 3 a client span.
+spans_of_kind() { printf '%s' "$1" | { grep -o -E "\"kind\": *$2\b" || true; } | wc -l | tr -d ' '; }
 
 # POSTs a search BOG to MAD with the given correlation ID, the given number of days ahead (30 when absent). Sets
 # STATUS, BODY and ECHOED_ID.
@@ -301,13 +316,7 @@ tags="%7B%22correlation.id%22%3A%22${happy_id}%22%7D"
 trace_started=$SECONDS
 trace_found=0
 while [ $((SECONDS - trace_started)) -le "$TRACE_POLL_MAX_S" ]; do
-  # Jaeger v2 serves only the api_v3 query API (OTLP JSON); service names are resource attributes.
-  traces="$(curl -sS --max-time 5 -G "$JAEGER_URL/api/v3/traces" \
-    --data-urlencode "query.service_name=api-gateway" \
-    --data-urlencode "query.attributes={\"correlation.id\":\"${happy_id}\"}" \
-    --data-urlencode "query.start_time_min=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)" \
-    --data-urlencode "query.start_time_max=$(date -u -d '+1 minute' +%Y-%m-%dT%H:%M:%SZ)" \
-    --data-urlencode "query.search_depth=5" || true)"
+  traces="$(traces_of "$happy_id")"
   if printf '%s' "$traces" | grep -q '"stringValue": *"api-gateway"' \
     && printf '%s' "$traces" | grep -q '"stringValue": *"search-service"' \
     && printf '%s' "$traces" | grep -q '"stringValue": *"provider-ignav"'; then
@@ -321,6 +330,38 @@ if [ "$trace_found" = "1" ]; then
   printf '      Open %s/search?service=api-gateway&tags=%s\n' "$JAEGER_URL" "$tags"
 else
   fail "no trace with spans from all three services for correlation.id $happy_id within ${TRACE_POLL_MAX_S} s"
+fi
+
+# ------------------------------------------------------------------------------------------------ typed text
+step "No typed airport text in the traces"
+marker="zzmarker"
+typed_id="$(new_correlation_id)"
+get "/api/v1/airports?query=$marker" "$typed_id"
+if [ "$STATUS" = "200" ] && [ "$BODY" = "[]" ]; then
+  pass "200 with no airports for '$marker'"
+else
+  fail "expected 200 with no airports for '$marker', got status $STATUS: $BODY"
+fi
+# The marker proves something only when every span has arrived: the server and client spans of the gateway, and the
+# server span of search-service.
+typed_started=$SECONDS
+typed_complete=0
+while [ $((SECONDS - typed_started)) -le "$TRACE_POLL_MAX_S" ]; do
+  traces="$(traces_of "$typed_id")"
+  if printf '%s' "$traces" | grep -q '"stringValue": *"api-gateway"' \
+    && printf '%s' "$traces" | grep -q '"stringValue": *"search-service"' \
+    && [ "$(spans_of_kind "$traces" 2)" -ge 2 ] && [ "$(spans_of_kind "$traces" 3)" -ge 1 ]; then
+    typed_complete=1
+    break
+  fi
+  sleep "$TRACE_POLL_INTERVAL_S"
+done
+if [ "$typed_complete" != "1" ]; then
+  fail "the trace of correlation.id $typed_id is not complete within ${TRACE_POLL_MAX_S} s"
+elif printf '%s' "$traces" | grep -q "$marker"; then
+  fail "the typed text '$marker' is in the trace of correlation.id $typed_id"
+else
+  pass "the trace is complete after $((SECONDS - typed_started)) s and does not hold the typed text"
 fi
 
 # ------------------------------------------------------------------------------------------------ stored results
