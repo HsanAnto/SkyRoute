@@ -48,8 +48,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Build the service and frontend images
-        run: $COMPOSE build
+      # The build downloads base images, Maven and libraries; finished layers are kept between attempts.
+      - name: Build the service and frontend images (up to 3 attempts)
+        run: |
+          for attempt in 1 2 3; do
+            if $COMPOSE build; then exit 0; fi
+            echo "Attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
+          done
+          exit 1
       - name: Pull the third-party images (excluded from the start timings)
         run: $COMPOSE pull --ignore-buildable --quiet
       - name: scripts/verify.sh
