@@ -66,6 +66,15 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: services/api-gateway/pom.xml
+      # The Maven Wrapper tries its download only once, so one network failure would fail the build.
+      - name: Download Maven (up to 3 attempts)
+        run: |
+          for attempt in 1 2 3; do
+            if bash ./mvnw -B --version; then exit 0; fi
+            echo "Attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
+          exit 1
       - name: Formatting (Spotless)
         run: bash ./mvnw -B spotless:check
       - name: Tests, architecture, contracts and coverage floors (JaCoCo)
