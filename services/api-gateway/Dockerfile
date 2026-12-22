@@ -1,11 +1,19 @@
+# Maven downloads to start from: empty here, and replaced in CI by the ones it has cached (.github/e2e-build.yml).
+FROM scratch AS maven-downloads
+
 # Build stage: compiles the service with its own Maven Wrapper. Tests run in CI, not in the image build.
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
 WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -B -q dependency:go-offline
 COPY src/ src/
-RUN ./mvnw -B -q package -DskipTests && cp target/api-gateway-*.jar app.jar
+# Downloads are kept in a BuildKit cache between builds, one per service, because Maven does not share it safely.
+RUN --mount=type=cache,id=skyroute-api-gateway-m2,target=/root/.m2 \
+    --mount=type=bind,from=maven-downloads,target=/maven-downloads \
+    cp -Ru /maven-downloads/. /root/.m2/ \
+    && chmod +x mvnw \
+    && ./mvnw -B -q package -DskipTests \
+    && cp target/api-gateway-*.jar app.jar
 
 # Runtime stage: pinned JRE base, non-root user, heap capped at 384 MB (BR1.3).
 FROM eclipse-temurin:25.0.5.1_2-jre-noble

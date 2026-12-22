@@ -31,7 +31,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
-          PATTERN: '^(services/search-service/|contracts/|infra/config/exchange-rates\.yaml$|infra/docker-compose/docker-compose\.yml$|\.github/workflows/ci-search-service\.yml$)'
+          PATTERN: '^(services/search-service/|contracts/|infra/config/exchange-rates\.yaml$|infra/docker-compose/docker-compose\.yml$|scripts/retry-download\.sh$|\.github/workflows/ci-search-service\.yml$)'
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -66,12 +66,19 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: services/search-service/pom.xml
+      # The Maven Wrapper tries its download only once. Maven itself retries the libraries, also after a 429.
+      - name: Download Maven (up to 3 attempts)
+        run: bash ../../scripts/retry-download.sh bash ./mvnw -B --version
       - name: Formatting (Spotless)
         run: bash ./mvnw -B spotless:check
       - name: Tests, architecture, contracts and coverage floors (JaCoCo)
         run: bash ./mvnw -B verify
-      - name: Build image
-        run: docker build -t skyroute/search-service:ci .
+      # The tested jar takes the place of the Dockerfile's build stage, so nothing is compiled or downloaded twice; only
+      # the base image is downloaded here. e2e.yml builds the same Dockerfile with its build stage.
+      - name: Build image from the tested jar (up to 3 attempts)
+        run: |
+          install -D -m 644 target/search-service-*.jar target/image/workspace/app.jar
+          bash ../../scripts/retry-download.sh docker build --build-context build=target/image -t skyroute/search-service:ci .
       - name: Trivy (critical findings with a fix fail the build)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

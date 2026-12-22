@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           for module in services/api-gateway services/search-service providers/provider-ignav; do
-            (cd "$module" && bash ./mvnw -B verify)
+            (cd "$module" && bash ../../scripts/retry-download.sh bash ./mvnw -B --version && bash ./mvnw -B verify)
           done
       - name: Tests and coverage of the frontend (lcov)
         if: env.SONAR_TOKEN != '' && env.SONAR_PROJECT_KEY != '' && env.SONAR_ORGANIZATION != ''

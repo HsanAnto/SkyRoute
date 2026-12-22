@@ -31,7 +31,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
-          PATTERN: '^(services/api-gateway/|contracts/|\.github/workflows/ci-api-gateway\.yml$)'
+          PATTERN: '^(services/api-gateway/|contracts/|scripts/retry-download\.sh$|\.github/workflows/ci-api-gateway\.yml$)'
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -66,28 +66,19 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: services/api-gateway/pom.xml
-      # The Maven Wrapper tries its download only once, so one network failure would fail the build.
+      # The Maven Wrapper tries its download only once. Maven itself retries the libraries, also after a 429.
       - name: Download Maven (up to 3 attempts)
-        run: |
-          for attempt in 1 2 3; do
-            if bash ./mvnw -B --version; then exit 0; fi
-            echo "Attempt $attempt of 3 failed"
-            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
-          done
-          exit 1
+        run: bash ../../scripts/retry-download.sh bash ./mvnw -B --version
       - name: Formatting (Spotless)
         run: bash ./mvnw -B spotless:check
       - name: Tests, architecture, contracts and coverage floors (JaCoCo)
         run: bash ./mvnw -B verify
-      # The build downloads base images, Maven and libraries; finished layers are kept between attempts.
-      - name: Build image (up to 3 attempts)
+      # The tested jar takes the place of the Dockerfile's build stage, so nothing is compiled or downloaded twice; only
+      # the base image is downloaded here. e2e.yml builds the same Dockerfile with its build stage.
+      - name: Build image from the tested jar (up to 3 attempts)
         run: |
-          for attempt in 1 2 3; do
-            if docker build -t skyroute/api-gateway:ci .; then exit 0; fi
-            echo "Attempt $attempt of 3 failed"
-            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
-          done
-          exit 1
+          install -D -m 644 target/api-gateway-*.jar target/image/workspace/app.jar
+          bash ../../scripts/retry-download.sh docker build --build-context build=target/image -t skyroute/api-gateway:ci .
       - name: Trivy (critical findings with a fix fail the build)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

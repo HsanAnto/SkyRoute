@@ -1,0 +1,15 @@
+# Used only by the image build of e2e.yml, on top of infra/docker-compose/docker-compose.yml: hands the Maven downloads
+# that CI has cached to the build stage of each service, so that the build does not download them again.
+services:
+  api-gateway:
+    build:
+      additional_contexts:
+        maven-downloads: ${MAVEN_DOWNLOADS:?the folder with the cached repository and wrapper}
+  search-service:
+    build:
+      additional_contexts:
+        maven-downloads: ${MAVEN_DOWNLOADS:?the folder with the cached repository and wrapper}
+  provider-ignav:
+    build:
+      additional_contexts:
+        maven-downloads: ${MAVEN_DOWNLOADS:?the folder with the cached repository and wrapper}
