@@ -30,7 +30,7 @@ jobs:
         name: Did a service, the frontend, the stack, the contracts, the scripts or this workflow change?
         env:
           BASE_REF: ${{ github.base_ref }}
-          PATTERN: '^(services/|providers/|frontend/|infra/|contracts/|scripts/|\.github/workflows/e2e\.yml$)'
+          PATTERN: '^(services/|providers/|frontend/|infra/|contracts/|scripts/|\.github/e2e-build\.yml$|\.github/workflows/e2e\.yml$)'
         run: |
           set -euo pipefail
           base="$(git merge-base "origin/$BASE_REF" HEAD)"
@@ -48,15 +48,43 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # The build downloads base images, Maven and libraries; finished layers are kept between attempts.
+      # The Maven downloads that each service's own workflow has cached, one cache per service. Only read here.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/api-gateway/pom.xml
+          cache-read-only: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/search-service/pom.xml
+          cache-read-only: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: providers/provider-ignav/pom.xml
+          cache-read-only: true
+      - name: Collect the cached Maven downloads for the image builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/maven-downloads"
+          for part in repository wrapper; do
+            if [ -d "$HOME/.m2/$part" ]; then mv "$HOME/.m2/$part" "$RUNNER_TEMP/maven-downloads/"; fi
+          done
+          du -sh "$RUNNER_TEMP/maven-downloads"
+      - name: scripts/test-retry-download.sh (the retry used for downloads)
+        run: bash scripts/test-retry-download.sh
+      # Downloads the base images, and whatever the cache did not have; finished work is kept between attempts.
       - name: Build the service and frontend images (up to 3 attempts)
         run: |
-          for attempt in 1 2 3; do
-            if $COMPOSE build; then exit 0; fi
-            echo "Attempt $attempt of 3 failed"
-            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
-          done
-          exit 1
+          export MAVEN_DOWNLOADS="$RUNNER_TEMP/maven-downloads"
+          bash scripts/retry-download.sh docker compose -f infra/docker-compose/docker-compose.yml \
+            -f .github/e2e-build.yml --profile apps build
       - name: Pull the third-party images (excluded from the start timings)
         run: $COMPOSE pull --ignore-buildable --quiet
       - name: scripts/test-require-stand-in.sh (the check that stops when real Ignav calls are on)
