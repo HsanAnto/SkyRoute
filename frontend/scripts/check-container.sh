@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the finished frontend image: security headers, content policy, compression, cache rules, answers for missing
-# files, and the addresses that stop the container (NFR1.7, NFR9.1 to NFR9.4).
+# files, the redirect from 127.0.0.1:4200, and the addresses that stop the container (NFR1.7, NFR9.1 to NFR9.4).
 #
 #   bash frontend/scripts/check-container.sh <image>
 #
@@ -84,6 +84,17 @@ cached /config.json 200 no-store
 for extension in js css woff2 png ico; do
   cached "/missing.$extension" 404 no-store
   cached "/missing-ABCD1234.$extension" 404 no-store
+done
+
+# The browser sends the host with the port that Compose publishes. A redirect that a browser stored would outlive it.
+for path in / '/results?from=BOG&to=MAD' /config.json; do
+  moved="$(headers -H 'Host: 127.0.0.1:4200' "$BASE$path")"
+  expect "$path on 127.0.0.1:4200 goes to localhost:4200" \
+    "$(status "$moved") $(values "$moved" Location) $(values "$moved" Cache-Control)" \
+    "302 http://localhost:4200$path no-store"
+done
+for host in localhost:4200 127.0.0.1:8080; do
+  expect "$host is not redirected" "$(status "$(headers -H "Host: $host" "$BASE/")")" 200
 done
 
 for path in "$SCRIPT" "$STYLE"; do

@@ -19,7 +19,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 
 | URL | What |
 | --- | --- |
-| http://localhost:4200 | Frontend (search page) |
+| http://localhost:4200 | Frontend (search page); http://127.0.0.1:4200 redirects here, the only address the gateway accepts |
 | http://localhost:8080 | api-gateway (`/api/v1/airports`, `/api/v1/searches`, `/api/v1/offers/{offerId}` and its `/booking-link`); port from `GATEWAY_PORT` |
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |

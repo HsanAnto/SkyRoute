@@ -37,6 +37,25 @@ test('searches from the empty form with the mouse and shows the offers', async (
   await expectNothingStored(page);
 });
 
+test('opens on localhost and suggests airports when the address says 127.0.0.1', async ({
+  page,
+  context,
+  origin,
+}) => {
+  const { port } = new URL(origin);
+  // The guard of these tests stops every other origin; this one is the frontend under its other name.
+  await context.route(
+    (url) => url.host === `127.0.0.1:${port}`,
+    (route) => route.continue(),
+  );
+
+  await page.goto(`http://127.0.0.1:${port}${address('/', { from: null, to: null })}`);
+
+  await expect(page).toHaveURL(`${origin}${address('/', { from: null, to: null })}`);
+  await chooseAirport(page, 'From', 'BOG', /\(BOG\), Colombia/);
+  await expect(page.getByTestId('airport-from')).toHaveValue('Bogota (BOG)');
+});
+
 test('settles "BOG" when Tab follows it at once', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('combobox', { name: 'From', exact: true }).pressSequentially('BOG');

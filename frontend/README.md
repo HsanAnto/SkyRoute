@@ -29,7 +29,11 @@ With the whole stack, from `infra/docker-compose/`:
 docker compose --profile apps --profile observability up -d
 ```
 
-Then open http://localhost:4200.
+Then open http://localhost:4200. http://127.0.0.1:4200 goes to the same address, because the gateway and the Collector
+accept calls only from `localhost`, which a browser treats as another site.
+
+If the page stays blank after an update from a phase 0 version, reload it once with Ctrl+F5: that version set no cache
+rule for the page, so a browser may still hold the old one. Later versions are checked again each time.
 
 For development, from this folder (needs `api-gateway` on `http://localhost:8080`):
 
