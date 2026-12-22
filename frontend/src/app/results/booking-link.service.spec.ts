@@ -153,13 +153,15 @@ describe('BookingLinkService', () => {
   });
 
   it('makes one request for a card pressed twice, and a new one for a later press', () => {
-    stubWindowOpen(fakeTab(), fakeTab());
+    const open = stubWindowOpen(fakeTab(), fakeTab());
 
     service.book(anOffer());
     service.book(anOffer());
+    expect(open).toHaveBeenCalledTimes(1);
     answer(WITH_LINK);
 
     service.book(anOffer());
+    expect(open).toHaveBeenCalledTimes(2);
     answer(WITH_LINK);
   });
 

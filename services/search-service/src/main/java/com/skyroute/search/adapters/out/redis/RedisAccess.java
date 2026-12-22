@@ -50,7 +50,7 @@ public class RedisAccess implements SmartLifecycle {
     private final RedisConnectionFactory connections;
     private final StringRedisTemplate template;
     private final Executor executor;
-    private final Map<Operation, Counter> failures = new EnumMap<>(Operation.class);
+    private final Map<Operation, Counter> failureCounters = new EnumMap<>(Operation.class);
 
     private final AtomicBoolean up = new AtomicBoolean(true);
     private volatile boolean connected;
@@ -63,7 +63,7 @@ public class RedisAccess implements SmartLifecycle {
         this.template = new StringRedisTemplate(connections);
         this.executor = executor;
         for (Operation operation : Operation.values()) {
-            failures.put(
+            failureCounters.put(
                     operation,
                     Counter.builder(FAILURES)
                             .description("Uses of Redis that failed or took over 200 ms")
@@ -124,7 +124,7 @@ public class RedisAccess implements SmartLifecycle {
 
     /** Counts a store that was not even sent, for example because the value is too large. */
     void countFailure(Operation operation) {
-        failures.get(operation).increment();
+        failureCounters.get(operation).increment();
     }
 
     private StoreUnavailableException failed(Operation operation, RuntimeException cause) {

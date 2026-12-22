@@ -12,14 +12,14 @@ import java.util.regex.Pattern;
  */
 public record Money(BigDecimal amount, String currency) {
 
-    private static final Pattern CURRENCY = Pattern.compile("^[A-Z]{3}$");
+    private static final Pattern CURRENCY_CODE = Pattern.compile("^[A-Z]{3}$");
     private static final Pattern DECIMAL = Pattern.compile("^-?[0-9]{1,15}(\\.[0-9]{1,6})?$");
 
     public Money {
         if (amount == null) {
             throw new IllegalArgumentException("amount is required");
         }
-        if (currency == null || !CURRENCY.matcher(currency).matches()) {
+        if (currency == null || !CURRENCY_CODE.matcher(currency).matches()) {
             throw new IllegalArgumentException("currency must be an ISO 4217 code");
         }
     }
