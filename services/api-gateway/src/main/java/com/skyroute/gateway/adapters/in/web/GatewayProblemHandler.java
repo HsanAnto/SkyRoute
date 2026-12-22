@@ -36,8 +36,8 @@ import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
  *   <li>the routed service cannot be reached, or no connection to it became free in time: {@code 503 /problems/service-unavailable}.
  * </ul>
  *
- * On offer details any other routing failure is answered here too, with a plain {@code 500}, because the default
- * handler would log the address with the offer ID (NFR15.1).
+ * On offer details and airports any other routing failure is answered here too, with a plain {@code 500}, because the
+ * default handler would log the address with the offer ID or the typed text (NFR15.1, NFR15.2).
  *
  * <p>Every answer carries {@code correlationId}, the {@code X-Correlation-Id} header and the CORS headers for the frontend
  * origin. Any other error on another path is left to the default handler. Runs before Spring Boot's default handler (order -1).

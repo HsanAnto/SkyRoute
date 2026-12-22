@@ -5,8 +5,9 @@ name: sonar
 # here together and their coverage reports are sent in one analysis. Sources and exclusions are in
 # sonar-project.properties; .claude/ and aidlc/ (AI-DLC framework files and workflow records) are not analysed.
 # The project key and organization come from the repository variables SONAR_PROJECT_KEY (HsanAnto_SkyRoute) and
-# SONAR_ORGANIZATION (hsananto); without them, or without the SONAR_TOKEN secret, the analysis is skipped with a
-# notice. Required check on main: sonarcloud.
+# SONAR_ORGANIZATION (hsananto), and the token from the SONAR_TOKEN secret. When any of them is missing, a pull
+# request from this repository fails; a pull request from a fork (which never receives secrets) and a push to main
+# skip the analysis with a notice. Required check on main: sonarcloud.
 on:
   pull_request:
     branches: [main]
@@ -32,7 +33,18 @@ jobs:
     steps:
       - name: SonarCloud not configured
         if: env.SONAR_TOKEN == '' || env.SONAR_PROJECT_KEY == '' || env.SONAR_ORGANIZATION == ''
-        run: echo "::notice::SonarCloud analysis skipped - set the SONAR_TOKEN secret and the SONAR_PROJECT_KEY and SONAR_ORGANIZATION variables."
+        env:
+          SAME_REPOSITORY_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          missing=""
+          [ -n "$SONAR_TOKEN" ] || missing="$missing SONAR_TOKEN (secret)"
+          [ -n "$SONAR_PROJECT_KEY" ] || missing="$missing SONAR_PROJECT_KEY (variable)"
+          [ -n "$SONAR_ORGANIZATION" ] || missing="$missing SONAR_ORGANIZATION (variable)"
+          if [ "$SAME_REPOSITORY_PR" = "true" ]; then
+            echo "::error::SonarCloud analysis cannot run - missing:$missing. Dependabot pull requests read secrets from the Dependabot secrets of the repository."
+            exit 1
+          fi
+          echo "::notice::SonarCloud analysis skipped - missing:$missing."
       - uses: actions/checkout@v7
         if: env.SONAR_TOKEN != '' && env.SONAR_PROJECT_KEY != '' && env.SONAR_ORGANIZATION != ''
         with:

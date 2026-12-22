@@ -15,8 +15,11 @@ It:
   `503 /problems/service-unavailable` when it cannot be reached or no connection to it is free within 500 ms;
 - never writes an offer ID to a span or a problem answer: `/api/v1/offers/{offerId}` is shown instead, also for its
   booking link;
+- leaves the text typed in an airport field out of its spans and its log: spans show `/api/v1/airports` without the
+  query, and a failed route is logged without the address;
 - removes any `X-User-Id` sent by a client;
-- exports traces over OTLP HTTP and exposes Prometheus metrics on the management port.
+- exports traces over OTLP HTTP and exposes Prometheus metrics on the management port. Metrics are not pushed to the
+  Collector, which takes only traces.
 
 Contract: `contracts/openapi/public-search.yaml` (C1, C8).
 

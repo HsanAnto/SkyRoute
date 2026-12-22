@@ -74,6 +74,55 @@ describe('TelemetryService', () => {
     expect(JSON.stringify(finished[0].attributes)).not.toContain('BOG');
   });
 
+  function everyText(span: ReadableSpan): string {
+    return JSON.stringify([span.name, span.attributes, span.events, span.status]);
+  }
+
+  it('shows an offer ID as {offerId} in the name and the address', async () => {
+    await globalThis.fetch('http://localhost:8080/api/v1/offers/zzmarkerABC_-1/booking-link', {
+      method: 'POST',
+      headers: { 'X-Correlation-Id': CORRELATION_ID },
+    });
+    await settle();
+
+    const [span] = spans.getFinishedSpans();
+    expect(span.name).toBe('POST /api/v1/offers/{offerId}/booking-link');
+    expect(span.attributes['url.full']).toBe(
+      'http://localhost:8080/api/v1/offers/{offerId}/booking-link',
+    );
+    expect(everyText(span)).not.toContain('zzmarker');
+  });
+
+  it('keeps typed text and offer IDs out of a call that fails', async () => {
+    await service.stop();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    spans = new InMemorySpanExporter();
+    service.start(CONFIG, spans, new SimpleSpanProcessor({ exporter: spans }));
+
+    await expect(
+      globalThis.fetch('http://localhost:8080/api/v1/airports?query=zzmarker', { headers: {} }),
+    ).rejects.toThrow('Failed to fetch');
+    await expect(
+      globalThis.fetch('http://localhost:8080/api/v1/offers/zzmarker/booking-link', {
+        method: 'POST',
+        headers: {},
+      }),
+    ).rejects.toThrow('Failed to fetch');
+    await settle();
+
+    const finished = spans.getFinishedSpans();
+    expect(finished.map((span) => span.name)).toEqual([
+      'GET /api/v1/airports',
+      'POST /api/v1/offers/{offerId}/booking-link',
+    ]);
+    finished.forEach((span) => expect(everyText(span)).not.toContain('zzmarker'));
+  });
+
   it('does not trace its own exports to the Collector', async () => {
     await globalThis.fetch(CONFIG.otlpTracesUrl, { method: 'POST', headers: {} });
     await settle();

@@ -95,19 +95,28 @@ export class TelemetryService {
   }
 }
 
-/** Names the span after the route, adds `correlation.id`, and keeps only the URL without its query. */
+/** The part of an address that holds an offer ID, which never appears in a trace (NFR15.2). */
+const OFFER_ID = /(\/api\/v1\/offers\/)[^/?#]+/g;
+
+/**
+ * Names the span after the route and adds `correlation.id`. Every text of the span is cleaned, not only the known
+ * attribute, so a later library version that renames it is covered too: no query and no offer ID stay.
+ */
 function describeCall(span: Span, request: Request | RequestInit): void {
   const attributes = (span as unknown as { attributes?: Record<string, unknown> }).attributes ?? {};
-  const fullUrl = typeof attributes['url.full'] === 'string' ? attributes['url.full'] : null;
-  const method =
-    typeof attributes['http.request.method'] === 'string'
-      ? attributes['http.request.method']
-      : 'HTTP';
-  if (fullUrl) {
+  for (const [key, value] of Object.entries(attributes)) {
+    if (typeof value === 'string') {
+      span.setAttribute(key, withoutPrivateParts(value));
+    }
+  }
+  const fullUrl = attributes['url.full'];
+  const method = attributes['http.request.method'];
+  if (typeof fullUrl === 'string') {
     try {
-      const url = new URL(fullUrl);
-      span.setAttribute('url.full', `${url.origin}${url.pathname}`);
-      span.updateName(`${method} ${url.pathname}`);
+      const { pathname } = new URL(fullUrl);
+      span.updateName(
+        `${typeof method === 'string' ? method : 'HTTP'} ${withoutPrivateParts(pathname)}`,
+      );
     } catch {
       span.setAttribute('url.full', '');
     }
@@ -116,6 +125,10 @@ function describeCall(span: Span, request: Request | RequestInit): void {
   if (correlationId) {
     span.setAttribute('correlation.id', correlationId);
   }
+}
+
+function withoutPrivateParts(text: string): string {
+  return text.replace(/[?#].*$/s, '').replace(OFFER_ID, '$1{offerId}');
 }
 
 function escapeRegExp(value: string): string {

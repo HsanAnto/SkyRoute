@@ -1,0 +1,10 @@
+/* Types of the browser tests. Playwright compiles them itself; this file only checks them (npm run e2e:types). */
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["e2e/**/*.ts", "playwright.config.ts"]
+}

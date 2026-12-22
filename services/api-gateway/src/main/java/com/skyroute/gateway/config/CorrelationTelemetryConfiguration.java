@@ -55,14 +55,15 @@ public class CorrelationTelemetryConfiguration {
     }
 
     /**
-     * Writes the route in place of the address of offer details, in the server span and in the gateway's own client
-     * span (NFR15.1).
+     * Writes the route in place of the address of offer details, and the address of airports without its query, in the
+     * server span and in the gateway's own client span (NFR15.1, NFR15.2). It looks at every value, so an attribute
+     * with another name is covered too.
      */
     @Bean
-    ObservationFilter offerIdHidingObservationFilter() {
+    ObservationFilter addressHidingObservationFilter() {
         return context -> {
             for (KeyValue keyValue : context.getHighCardinalityKeyValues()) {
-                String shown = OfferPath.hideId(keyValue.getValue());
+                String shown = OfferPath.forTraces(keyValue.getValue());
                 if (!shown.equals(keyValue.getValue())) {
                     context.addHighCardinalityKeyValue(KeyValue.of(keyValue.getKey(), shown));
                 }

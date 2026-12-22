@@ -8,16 +8,16 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 /**
- * Replaces the routing errors of offer details by one without the address, before they are recorded on the spans: an
- * offer ID is never traced (NFR15.1).
+ * Replaces the routing errors of offer details and airports by one without the address, before they are recorded on the
+ * spans or reach the default handler, which logs the whole address: an offer ID and the text typed to find an airport
+ * are in neither (NFR15.1, NFR15.2).
  */
 @Component
 public class OfferErrorWebFilter implements WebFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        String path = exchange.getRequest().getPath().value();
-        if (OfferPath.hideId(path).equals(path)) {
+        if (!OfferPath.isPrivate(exchange.getRequest().getPath().value())) {
             return chain.filter(exchange);
         }
         return chain.filter(exchange).onErrorMap(OfferErrorWebFilter::quotesTheAddress, RoutingFailure::new);

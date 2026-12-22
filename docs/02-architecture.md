@@ -152,7 +152,7 @@ When the gateway cannot get an answer from a service it answers with Problem Det
 ## Observability
 
 - `X-Correlation-Id` is set at the gateway and propagated to every service and event. A missing value gets a new UUID; a valid UUID in any case is kept as the same value, normalized to lowercase; anything else is replaced by a new UUID and never logged or echoed. The lowercase value is forwarded, logged, traced (`correlation.id` span attribute) and echoed in every response, including Problem Details.
-- Distributed tracing with OpenTelemetry: the services and the browser (fetch instrumentation) send spans over OTLP to the **OpenTelemetry Collector**, which forwards them to Jaeger locally (in memory, at most 10,000 traces, 100% sampling) and to X-Ray on AWS. One request from the browser is one trace ([ADR 0010](adr/0010-tracing-through-collector.md)).
+- Distributed tracing with OpenTelemetry: the services and the browser (fetch instrumentation) send spans over OTLP to the **OpenTelemetry Collector**, which forwards them to Jaeger locally (in memory, at most 10,000 traces, 100% sampling) and to X-Ray on AWS. One request from the browser is one trace ([ADR 0010](adr/0010-tracing-through-collector.md)). The text typed in an airport field and offer IDs are left out of the spans of the browser and the gateway, and of the error lines in the log of the gateway.
 - Metrics with Micrometer: latency per provider, error rate, cache hit ratio, remaining quota, bookings by status.
 - Structured JSON logs (ECS format), each line with the correlation ID; no passenger names, emails, birth dates or card numbers in logs, traces or events.
 

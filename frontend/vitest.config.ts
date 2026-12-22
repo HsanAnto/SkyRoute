@@ -13,6 +13,12 @@ export default defineConfig({
       reportsDirectory: 'coverage',
       // Which files count is set by the Angular builder (angular.json, test.options.coverageInclude), which
       // maps the compiled bundles back to the sources.
+      // NFR12.2: 70% of all lines, 80% of the search rules, the address and the formats. Never lowered.
+      thresholds: {
+        lines: 70,
+        '**/src/app/shared/search/**': { lines: 80 },
+        '**/src/app/shared/format/**': { lines: 80 },
+      },
     },
   },
 });

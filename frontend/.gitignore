@@ -39,6 +39,10 @@ testem.log
 /typings
 __screenshots__/
 
+# Browser tests: reports, recordings and the files of the start check
+/playwright-report/
+/test-results/
+
 # System files
 .DS_Store
 Thumbs.db
