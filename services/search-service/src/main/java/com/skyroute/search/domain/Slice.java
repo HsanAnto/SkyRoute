@@ -7,19 +7,22 @@ import java.util.List;
  *
  * @param origin IATA airport code of the first departure
  * @param destination IATA airport code of the last arrival
- * @param durationMinutes total duration
- * @param stops number of stops
+ * @param durationMinutes total duration, at least 1
  * @param segments the flights, at least one
  */
-public record Slice(String origin, String destination, int durationMinutes, int stops, List<Segment> segments) {
+public record Slice(String origin, String destination, int durationMinutes, List<Segment> segments) {
 
     public Slice {
-        if (segments == null || segments.isEmpty()) {
-            throw new IllegalArgumentException("a slice needs at least one segment");
+        if (origin == null || origin.isBlank() || destination == null || destination.isBlank() || durationMinutes < 1) {
+            throw new InvalidOfferException(LeftOutReason.SLICES);
         }
-        if (durationMinutes < 0 || stops < 0) {
-            throw new IllegalArgumentException("duration and stops cannot be negative");
+        if (segments == null || segments.isEmpty()) {
+            throw new InvalidOfferException(LeftOutReason.SEGMENTS);
         }
         segments = List.copyOf(segments);
+    }
+
+    public int stops() {
+        return segments.size() - 1;
     }
 }

@@ -52,16 +52,20 @@ An in-house service that behaves like an airline reservation system:
 
 | Parameter | Initial value |
 | --- | --- |
-| Cache key | `search:{provider}:{origin}:{destination}:{departureDate}:{returnDate}:{adults}:{children}:{infants}:{cabin}:{currency}` |
+| Stored-result key | `search:v1:{provider}:{fingerprint}`. The fingerprint is the SHA-256 of the provider, origin, destination, both dates, each passenger count, cabin and currency; `v1` is the version of the stored format |
+| Counters | One hash per provider without expiry, `quota:{provider}`, with the fields `lifetime`, `month:{yyyy-MM}`, `day:{yyyy-MM-dd}` and `failed:{yyyy-MM-dd}` (UTC) |
 | TTL for Ignav and SerpApi | 30 min |
 | TTL for Duffel (phase 4) | 10 min |
 | TTL for SkyRoute Air | No cache (live inventory) |
-| Ignav quota | Lifetime counter of real calls; at 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
-| SerpApi quota | Monthly counter `quota:{provider}:{yyyy-MM}` (UTC); at 90% of the configured monthly limit (default 250) SerpApi is skipped until the next month |
-| Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day |
+| Ignav quota | Lifetime counter; at 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
+| SerpApi quota | Monthly counter (UTC); at 90% of the configured monthly limit (default 250) SerpApi is skipped until the next month |
+| Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day (default 30 for Ignav) |
+| Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav); when reached the provider is skipped until the next day, because a call that failed here may still have used the allowance |
 
 - Only successful real calls count. Cache hits and WireMock calls never count: each adapter answer says whether the call was real.
-- `search-service` checks the counters before calling a provider ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)); a skipped provider appears in the answer with status `SKIPPED_QUOTA`.
+- `search-service` **reserves** a call before making it: one step in Redis checks every limit and counts the call, so searches at the same time cannot pass a limit together ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)). Afterwards it **settles** the reservation: a successful real call stays counted; a simulated call and one that never reached the adapter are given back; a failed call is given back and counted as failed. When the outcome is unknown the call stays counted.
+- When Redis cannot be reached no provider is called, because its allowance cannot be checked.
+- A skipped provider appears in the answer with status `SKIPPED_QUOTA`.
 - When every provider is skipped for quota, the search answers `200` with status `PARTIAL` and no offers, and the page says the flight sites are paused to protect free usage limits.
 - Quotas and TTLs are configured per provider in `search-service` (`application.yml`), not in code.
 

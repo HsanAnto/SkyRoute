@@ -1,10 +1,19 @@
 package com.skyroute.search.adapters.out.http;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.skyroute.search.domain.RawOffer;
+import com.skyroute.search.domain.RawOffer.RawSegment;
+import com.skyroute.search.domain.RawOffer.RawSlice;
+import com.skyroute.search.domain.SearchRequest;
 import java.util.List;
+import java.util.function.Function;
+import java.util.stream.StreamSupport;
+import tools.jackson.databind.JsonNode;
 
-/** C2 shapes as search-service sends and reads them. Unknown fields are ignored (contract ownership rules). */
+/**
+ * C2 as search-service sends and reads it. The answer is read value by value and not into classes: a value of the
+ * wrong type then costs one offer and not the whole answer (BR3.2). Unknown fields are ignored.
+ */
 final class ProviderContract {
 
     private ProviderContract() {}
@@ -18,33 +27,73 @@ final class ProviderContract {
             String returnDate,
             Passengers passengers,
             String cabin,
-            String preferredCurrency) {}
+            String preferredCurrency) {
+
+        static ProviderSearchRequest of(SearchRequest request) {
+            return new ProviderSearchRequest(
+                    request.origin(),
+                    request.destination(),
+                    request.departureDate().toString(),
+                    request.returnDate() == null ? null : request.returnDate().toString(),
+                    new Passengers(
+                            request.passengers().adults(),
+                            request.passengers().children(),
+                            request.passengers().infants()),
+                    request.cabin().name(),
+                    request.currency().name());
+        }
+    }
 
     record Passengers(int adults, int children, int infants) {}
 
-    /** C2 ProviderSearchResult. */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record ProviderSearchResult(String provider, Boolean realCall, List<ProviderOffer> offers) {}
+    /** The offers of an answer; an entry that is not an object becomes {@code null}, which is left out later. */
+    static List<RawOffer> offers(JsonNode offers) {
+        return list(offers, ProviderContract::offer);
+    }
 
-    /** C2 ProviderOffer. */
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record ProviderOffer(
-            String providerOfferId, Money price, String bookingType, String bookingLink, List<Slice> slices) {}
+    private static RawOffer offer(JsonNode offer) {
+        if (!offer.isObject()) {
+            return null;
+        }
+        JsonNode price = offer.path("price");
+        return new RawOffer(
+                text(offer, "providerOfferId"),
+                text(price, "amount"),
+                text(price, "currency"),
+                text(offer, "bookingType"),
+                text(offer, "bookingLink"),
+                list(offer.path("slices"), ProviderContract::slice));
+    }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Money(String amount, String currency) {}
+    private static RawSlice slice(JsonNode slice) {
+        JsonNode duration = slice.path("durationMinutes");
+        return new RawSlice(
+                text(slice, "origin"),
+                text(slice, "destination"),
+                duration.isInt() ? duration.intValue() : null,
+                list(slice.path("segments"), ProviderContract::segment));
+    }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Slice(String origin, String destination, Integer durationMinutes, Integer stops, List<Segment> segments) {}
+    private static RawSegment segment(JsonNode segment) {
+        return new RawSegment(
+                text(segment, "carrier"),
+                text(segment, "carrierName"),
+                text(segment, "flightNumber"),
+                text(segment, "origin"),
+                text(segment, "destination"),
+                text(segment, "departure"),
+                text(segment, "arrival"),
+                text(segment, "aircraft"));
+    }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Segment(
-            String carrier,
-            String carrierName,
-            String flightNumber,
-            String origin,
-            String destination,
-            String departure,
-            String arrival,
-            String aircraft) {}
+    private static <T> List<T> list(JsonNode array, Function<JsonNode, T> read) {
+        return array.isArray()
+                ? StreamSupport.stream(array.spliterator(), false).map(read).toList()
+                : null;
+    }
+
+    private static String text(JsonNode object, String name) {
+        JsonNode value = object.path(name);
+        return value.isString() ? value.stringValue() : null;
+    }
 }

@@ -1,7 +1,14 @@
 # Local profile: running on the developer machine or in the Compose stack. Every value can be overridden
 # with the environment variable named in the service README.
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+
 skyroute:
   search:
+    # Relative to services/search-service, for a start from there; the Compose file sets its own path.
+    exchange-rates-file: ${EXCHANGE_RATES_FILE:../../infra/config/exchange-rates.yaml}
     ignav:
       base-url: ${PROVIDER_IGNAV_URL:http://localhost:8091}
 

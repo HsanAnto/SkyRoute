@@ -1,10 +1,12 @@
 package com.skyroute.gateway.config;
 
 import com.skyroute.gateway.adapters.in.web.CorrelationContext;
+import com.skyroute.gateway.adapters.in.web.OfferPath;
 import io.micrometer.common.KeyValue;
 import io.micrometer.context.ContextRegistry;
 import io.micrometer.context.ThreadLocalAccessor;
 import io.micrometer.observation.ObservationFilter;
+import io.micrometer.observation.ObservationView;
 import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,8 +34,37 @@ public class CorrelationTelemetryConfiguration {
         return context -> {
             if (context.getHighCardinalityKeyValue(CorrelationContext.SPAN_ATTRIBUTE) == null) {
                 String correlationId = MDC.get(CorrelationContext.LOG_KEY);
+                if (correlationId == null) {
+                    // A failed call to search-service ends outside the logging context; its parent knows the ID.
+                    correlationId = fromParent(context.getParentObservation());
+                }
                 if (correlationId != null) {
                     context.addHighCardinalityKeyValue(KeyValue.of(CorrelationContext.SPAN_ATTRIBUTE, correlationId));
+                }
+            }
+            return context;
+        };
+    }
+
+    private static String fromParent(ObservationView parent) {
+        if (parent == null) {
+            return null;
+        }
+        KeyValue value = parent.getContextView().getHighCardinalityKeyValue(CorrelationContext.SPAN_ATTRIBUTE);
+        return value == null ? null : value.getValue();
+    }
+
+    /**
+     * Writes the route in place of the address of offer details, in the server span and in the gateway's own client
+     * span (NFR15.1).
+     */
+    @Bean
+    ObservationFilter offerIdHidingObservationFilter() {
+        return context -> {
+            for (KeyValue keyValue : context.getHighCardinalityKeyValues()) {
+                String shown = OfferPath.hideId(keyValue.getValue());
+                if (!shown.equals(keyValue.getValue())) {
+                    context.addHighCardinalityKeyValue(KeyValue.of(keyValue.getKey(), shown));
                 }
             }
             return context;

@@ -18,10 +18,11 @@ paths:
         - name: query
           in: query
           required: true
-          schema: { type: string, minLength: 2, maxLength: 60 }
+          description: Start of an IATA code, city or airport name; under 2 characters after trimming answers an empty list
+          schema: { type: string, maxLength: 60 }
       responses:
         '200':
-          description: Up to 10 airports
+          description: Up to 10 airports, best match first
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -51,6 +52,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SearchResult' }
         '400': { $ref: '#/components/responses/Problem' }
+        '413':
+          description: Problem Details `/problems/payload-too-large` when the body is over 16 KB
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '503':
           description: >-
             Problem Details. `/problems/no-provider-available` from search-service when no provider
@@ -72,14 +80,19 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
   /offers/{offerId}:
     get:
-      summary: Offer details with a fresh price from the owning provider (Q1)
+      summary: Offer details from the stored search, priced in the requested currency
+      description: >-
+        For a provider whose results are stored, the answer comes from the search the offer belongs to
+        (kept for 30 minutes) and no provider is called. A provider that is never stored is asked live
+        (phase 2). The currency may differ from the one of the search; the passengers may not.
       operationId: getOffer
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
         - name: offerId
           in: path
           required: true
-          schema: { type: string }
+          description: The opaque offerId of a search answer; anything else answers 404
+          schema: { type: string, maxLength: 512 }
         - name: currency
           in: query
           required: true
@@ -96,14 +109,32 @@ paths:
           schema: { type: integer, minimum: 0, maximum: 4, default: 0 }
       responses:
         '200':
-          description: The offer with a fresh price
+          description: The offer, priced in the requested currency
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Offer' }
+        '400': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '410': { $ref: '#/components/responses/Problem' }
+        '410':
+          description: >-
+            Problem Details `/problems/offer-unavailable` when the search is no longer stored, does not
+            hold this offer, or was made for other passengers.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: >-
+            Problem Details `/problems/service-unavailable`, from search-service when its store does not
+            answer, or from api-gateway when search-service cannot be reached (C8).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 components:
   parameters:
     CorrelationId:
@@ -178,19 +209,19 @@ components:
       properties:
         origin: { type: string, pattern: '^[A-Z]{3}$' }
         destination: { type: string, pattern: '^[A-Z]{3}$' }
-        departureDate: { type: string, format: date, description: today to 330 days ahead }
+        departureDate: { type: string, format: date, description: from today (at UTC-12) to 330 days ahead (UTC) }
         returnDate: { type: string, format: date, description: absent for one way; on or after departureDate }
         passengers: { $ref: '#/components/schemas/Passengers' }
         cabin: { type: string, enum: [ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST] }
         currency: { $ref: '#/components/schemas/Currency' }
     ProviderStatus:
       type: object
-      required: [provider, status, offers]
+      required: [provider, status, offers, fromCache]
       properties:
         provider: { type: string, enum: [IGNAV, SERPAPI, SKYROUTE_AIR] }
         status: { type: string, enum: [OK, ERROR, TIMEOUT, CIRCUIT_OPEN, SKIPPED_QUOTA] }
         offers: { type: integer, minimum: 0 }
-        fromCache: { type: boolean, description: phase 2 field, optional }
+        fromCache: { type: boolean, description: true when the offers come from an equal search of the last 30 minutes }
         latencyMs: { type: integer, minimum: 0 }
     SearchResult:
       type: object
@@ -238,15 +269,17 @@ components:
           items: { $ref: '#/components/schemas/Segment' }
     Offer:
       type: object
-      required: [offerId, provider, itineraryKey, price, bookingType, slices]
+      required: [offerId, provider, itineraryKey, price, approximatePrice, bookingType, slices]
       properties:
-        offerId: { type: string, description: opaque; encodes provider and providerOfferId }
+        offerId: { type: string, maxLength: 512, description: opaque and safe in a web address; clients never interpret it }
         provider: { type: string, enum: [IGNAV, SERPAPI, SKYROUTE_AIR] }
         itineraryKey: { type: string, description: 'fingerprint of carrier, flight number and departure of every segment (FR5.1)' }
-        price: { $ref: '#/components/schemas/Money' }
-        approximate: { type: boolean, description: true when converted with the fixed rates (FR3.6) }
+        price:
+          $ref: '#/components/schemas/Money'
+          description: in the requested currency; the total for all passengers, infants included, and all slices
+        approximatePrice: { type: boolean, description: true when the price was converted with the fixed rates (FR3.6) }
         bookingType: { type: string, enum: [REDIRECT, DIRECT] }
-        bookingLink: { type: string, format: uri, description: 'REDIRECT offers only; absent means "Link unavailable" (FR4.6)' }
+        bookingLink: { type: string, format: uri, description: 'REDIRECT offers only, always https; absent means "Link unavailable" (FR4.6)' }
         alsoAvailableAt:
           type: array
           description: phase 2 field, optional (FR6.7)
@@ -256,7 +289,7 @@ components:
             properties:
               provider: { type: string }
               price: { $ref: '#/components/schemas/Money' }
-              approximate: { type: boolean }
+              approximatePrice: { type: boolean }
               bookingLink: { type: string, format: uri }
         slices:
           type: array

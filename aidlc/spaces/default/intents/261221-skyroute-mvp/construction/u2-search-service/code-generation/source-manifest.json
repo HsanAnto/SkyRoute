@@ -1,0 +1,31 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-search-service",
+  "version": 1,
+  "writes": [
+    { "path": ".github/workflows/ci-search-service.yml" },
+    { "path": "contracts/README.md" },
+    { "path": "contracts/config/exchange-rates.schema.yaml" },
+    { "path": "contracts/openapi/provider-internal.yaml" },
+    { "path": "contracts/openapi/public-search.yaml" },
+    { "path": "docs/03-providers.md" },
+    { "path": "docs/04-api-contracts.md" },
+    { "path": "docs/05-flows.md" },
+    { "path": "docs/08-infrastructure.md" },
+    { "path": "docs/adr/0007-provider-quotas-in-search-service.md" },
+    { "path": "docs/learning/phase-1-quota-counters.md" },
+    { "path": "docs/learning/phase-1-redis-stored-results.md" },
+    { "path": "docs/learning/phase-1-time-limiter.md" },
+    { "path": "infra/config/exchange-rates.yaml" },
+    { "path": "infra/docker-compose/README.md" },
+    { "path": "infra/docker-compose/docker-compose.yml" },
+    { "path": "infra/docker-compose/wiremock/ignav/mappings/ignav-search-slow-route.json" },
+    { "path": "scripts/measure-search.sh" },
+    { "path": "scripts/verify.sh" },
+    { "path": "services/api-gateway/README.md" },
+    { "path": "services/api-gateway/src/" },
+    { "path": "services/search-service/README.md" },
+    { "path": "services/search-service/pom.xml" },
+    { "path": "services/search-service/src/" }
+  ]
+}

@@ -1,4 +1,4 @@
-# SkyRoute local stack (phase 0, walking skeleton).
+# SkyRoute local stack.
 #
 #   docker compose up -d                                              core: PostgreSQL, Redis, Keycloak, Mailpit
 #   docker compose --profile apps up -d                               core + WireMock Ignav stand-in, services, frontend
@@ -41,7 +41,22 @@ services:
 
   redis:
     image: redis:8.12.2-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Every change is written to redis-data within a second, because the quota counters must survive a restart. When
+    # the 80 MB are full, only keys with an expiry (stored results) are removed, never the counters.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --save
+      - ""
+      - --maxmemory
+      - 80mb
+      - --maxmemory-policy
+      - volatile-ttl
+    volumes:
+      - redis-data:/data
     mem_limit: 128m
     restart: unless-stopped
     healthcheck:
@@ -98,7 +113,8 @@ services:
   ignav-wiremock:
     image: wiremock/wiremock:3.13.3
     profiles: [apps]
-    command: ["--port", "8080", "--disable-banner"]
+    # By default it answers about 19 requests at once; the 20 searches of scripts/measure-search.sh need more.
+    command: ["--port", "8080", "--disable-banner", "--container-threads", "50"]
     volumes:
       - ./wiremock/ignav/mappings:/home/wiremock/mappings:ro
       - ./wiremock/ignav/__files:/home/wiremock/__files:ro
@@ -147,7 +163,18 @@ services:
       SPRING_PROFILES_ACTIVE: local
       PROVIDER_IGNAV_URL: http://provider-ignav:8091
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      EXCHANGE_RATES_FILE: /config/exchange-rates.yaml
+      IGNAV_LIFETIME_TOTAL: ${IGNAV_LIFETIME_TOTAL:-1000}
+      IGNAV_DAILY_CAP: ${IGNAV_DAILY_CAP:-30}
+      IGNAV_FAILED_CALL_CAP: ${IGNAV_FAILED_CALL_CAP:-30}
+    volumes:
+      - ../config/exchange-rates.yaml:/config/exchange-rates.yaml:ro
     depends_on:
+      # Started is enough: the service also runs without Redis and connects when it is back.
+      redis:
+        condition: service_started
       provider-ignav:
         condition: service_healthy
     mem_limit: 512m
@@ -301,3 +328,4 @@ networks:
 
 volumes:
   postgres-data:
+  redis-data:

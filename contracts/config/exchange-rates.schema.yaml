@@ -1,0 +1,19 @@
+# C7. Schema of the shared configuration file infra/config/exchange-rates.yaml, owned by search-service (U2).
+# Rates are decimal strings, never numbers, so that no reader turns them into floating point.
+# Results are rounded half-even to the currency's decimals: USD and EUR 2, COP 0.
+$schema: https://json-schema.org/draft/2020-12/schema
+title: SkyRoute exchange rates
+type: object
+required: [version, base, rates]
+properties:
+  version: { type: string, description: 'date the rates were set, e.g. 2027-01-01' }
+  base: { type: string, const: USD }
+  rates:
+    type: object
+    description: units per 1 USD; every rate is greater than 0 (checked by the readers)
+    required: [USD, EUR, COP]
+    additionalProperties: false
+    properties:
+      USD: { type: string, const: '1' }
+      EUR: { type: string, pattern: '^[0-9]+(\.[0-9]+)?$', description: units of EUR per 1 USD }
+      COP: { type: string, pattern: '^[0-9]+(\.[0-9]+)?$', description: units of COP per 1 USD }

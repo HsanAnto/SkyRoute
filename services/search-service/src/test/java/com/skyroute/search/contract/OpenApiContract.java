@@ -14,15 +14,15 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
- * Validates JSON documents against a schema of an OpenAPI 3.1 file in {@code contracts/} (team Testing Posture:
+ * Validates JSON documents against the schemas in {@code contracts/} (team Testing Posture:
  * the public API and the adapters are validated against the files in {@code contracts/}). OpenAPI 3.1 schemas are
  * JSON Schema 2020-12, so the spec is read as YAML, turned into JSON and registered under a local IRI; {@code $ref}s
  * inside it resolve against the same document.
  */
 public final class OpenApiContract {
 
-    private static final Path CONTRACTS = Path.of("..", "..", "contracts", "openapi");
-    private static final String BASE_IRI = "https://contracts.skyroute.local/openapi/";
+    private static final Path CONTRACTS = Path.of("..", "..", "contracts");
+    private static final String BASE_IRI = "https://contracts.skyroute.local/";
 
     private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(
             SpecificationVersion.DRAFT_2020_12, builder -> builder.schemas(OpenApiContract::loadAsJson));
@@ -36,7 +36,19 @@ public final class OpenApiContract {
      * @return the validation messages; empty when the document conforms
      */
     public static List<String> validate(String file, String schemaName, String json) {
-        Schema schema = REGISTRY.getSchema(SchemaLocation.of(BASE_IRI + file + "#/components/schemas/" + schemaName));
+        return validate(SchemaLocation.of(BASE_IRI + "openapi/" + file + "#/components/schemas/" + schemaName), json);
+    }
+
+    /**
+     * @param file name of a JSON Schema file under {@code contracts/config/}
+     * @param json the configuration file to check, as JSON
+     */
+    public static List<String> validateConfig(String file, String json) {
+        return validate(SchemaLocation.of(BASE_IRI + "config/" + file), json);
+    }
+
+    private static List<String> validate(SchemaLocation location, String json) {
+        Schema schema = REGISTRY.getSchema(location);
         return schema.validate(json, InputFormat.JSON).stream()
                 .map(Error::toString)
                 .toList();

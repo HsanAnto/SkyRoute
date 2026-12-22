@@ -1,3 +1,7 @@
 # AWS profile: placeholder. Filled in phase 5 (Terraform and ECS Fargate, docs/08-infrastructure.md).
 # Until then every required value must come from the environment, so a start with this profile and no
 # values stops at start-up naming the missing property.
+#
+# Required: REDIS_HOST, EXCHANGE_RATES_FILE, PROVIDER_IGNAV_URL, OTLP_TRACES_ENDPOINT. Optional: REDIS_PORT,
+# IGNAV_LIFETIME_TOTAL, IGNAV_DAILY_CAP, IGNAV_FAILED_CALL_CAP. Redis needs authentication and encryption in transit
+# there; both are added in phase 5.

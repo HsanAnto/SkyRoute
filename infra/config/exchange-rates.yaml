@@ -1,0 +1,9 @@
+# Fixed exchange rates (C7), mounted read-only into the services that convert prices.
+# Schema: contracts/config/exchange-rates.schema.yaml. Keep the quotes: rates are decimal strings.
+# Change them by pull request, with the date in "version"; a service reads them when it starts.
+version: "2026-12-21"
+base: USD
+rates:
+  USD: "1"
+  EUR: "0.90"
+  COP: "4000"

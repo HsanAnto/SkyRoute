@@ -1,29 +1,30 @@
 package com.skyroute.search.adapters.in.web;
 
-import com.skyroute.search.application.SearchUseCase;
-import jakarta.validation.Valid;
+import com.skyroute.search.application.SearchFlights;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
-/** C1 {@code POST /api/v1/searches}, phase 0 stub (BR3.3). Reached only through the gateway. */
+/** C1 {@code POST /api/v1/searches}. */
 @RestController
-@RequestMapping("/api/v1")
 public class SearchController {
 
-    private final SearchUseCase searchUseCase;
+    private final SearchFlights searchFlights;
 
-    public SearchController(SearchUseCase searchUseCase) {
-        this.searchUseCase = searchUseCase;
+    public SearchController(SearchFlights searchFlights) {
+        this.searchFlights = searchFlights;
     }
 
     @PostMapping(
-            path = "/searches",
+            path = "/api/v1/searches",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public SearchResultDto search(@Valid @RequestBody SearchRequestDto request) {
-        return SearchResultDto.from(searchUseCase.search(request.toRequest()));
+    public SearchResultDto search(@RequestBody JsonNode body) {
+        if (!body.isObject()) {
+            throw new UnreadableBodyException();
+        }
+        return SearchResultDto.from(searchFlights.search(SearchRequestReader.read(body)));
     }
 }

@@ -19,7 +19,11 @@ spring:
             connect-timeout: 1000
             response-timeout: 4s
             pool:
-              max-connections: 10
+              # Without "fixed" the pool is elastic and ignores the other two values. A request waits at most
+              # 500 ms for a free connection, then gets 503 (NFR16.3).
+              type: fixed
+              max-connections: 50
+              acquire-timeout: 500
           default-filters:
             # C8: X-User-Id is set only by the gateway (from the JWT, phase 3); a browser value never passes.
             - RemoveRequestHeader=X-User-Id
@@ -27,7 +31,8 @@ spring:
             - id: search-service
               uri: ${skyroute.gateway.search-service-url}
               predicates:
-                - Path=/api/v1/**
+                # Only the operations search-service has; each later Unit adds its own paths (NFR9.3).
+                - Path=/api/v1/airports,/api/v1/searches,/api/v1/offers/**
               metadata:
                 response-timeout: 4000
                 connect-timeout: 1000
