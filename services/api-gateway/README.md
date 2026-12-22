@@ -18,7 +18,8 @@ It:
 - leaves the text typed in an airport field out of its spans and its log: spans show `/api/v1/airports` without the
   query, and a failed route is logged without the address;
 - removes any `X-User-Id` sent by a client;
-- exports traces over OTLP HTTP and exposes Prometheus metrics on the management port.
+- exports traces over OTLP HTTP and exposes Prometheus metrics on the management port. Metrics are not pushed to the
+  Collector, which takes only traces.
 
 Contract: `contracts/openapi/public-search.yaml` (C1, C8).
 

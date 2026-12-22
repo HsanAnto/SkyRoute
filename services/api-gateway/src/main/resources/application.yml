@@ -66,6 +66,11 @@ management:
       percentiles-histogram:
         http.server.requests: true
         spring.cloud.gateway.requests: true
+  # Prometheus reads the metrics; without this, Spring Boot would also try to push them to the Collector every minute.
+  otlp:
+    metrics:
+      export:
+        enabled: false
   opentelemetry:
     tracing:
       export:
