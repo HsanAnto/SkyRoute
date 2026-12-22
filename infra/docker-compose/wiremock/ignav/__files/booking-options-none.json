@@ -1,0 +1,54 @@
+{
+  "itinerary": {
+    "outbound": {
+      "carrier": "Avianca",
+      "duration_minutes": 650,
+      "segments": [
+        {
+          "marketing_carrier_code": "AV",
+          "marketing_carrier_name": "Avianca",
+          "flight_number": "26",
+          "operating_carrier_code": "AV",
+          "operating_carrier_name": "Avianca",
+          "departure_airport": "BOG",
+          "departure_time_local": "2027-01-20T19:05:00",
+          "departure_timezone": "America/Bogota",
+          "departure_time_utc": "2027-01-21T00:05:00Z",
+          "arrival_airport": "MAD",
+          "arrival_time_local": "2027-01-21T11:55:00",
+          "arrival_timezone": "Europe/Madrid",
+          "arrival_time_utc": "2027-01-21T10:55:00Z",
+          "duration_minutes": 650,
+          "aircraft": "B787"
+        }
+      ]
+    },
+    "price": {
+      "amount": 1150.50,
+      "currency": "USD",
+      "status": "verified"
+    },
+    "cabin_class": "economy",
+    "has_mixed_carriers": false
+  },
+  "booking_options": [
+    {
+      "legs": [
+        "outbound"
+      ],
+      "links": [
+        {
+          "provider_name": "Example Travel",
+          "provider_type": "third_party",
+          "specificity": "exact_flight",
+          "price": {
+            "amount": 1150.50,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "http://www.example.com/agency/AV26"
+        }
+      ]
+    }
+  ]
+}

@@ -8,24 +8,34 @@ import java.util.List;
 /** C2 ProviderSearchResult as answered. Optional members that are absent are left out, never sent as null. */
 public record ProviderSearchResultDto(String provider, boolean realCall, List<OfferDto> offers) {
 
+    static final String IGNAV = "IGNAV";
+
     static ProviderSearchResultDto from(ProviderSearchResult result) {
         return new ProviderSearchResultDto(
-                result.provider(),
+                IGNAV,
                 result.realCall(),
                 result.offers().stream().map(OfferDto::from).toList());
     }
 
-    /** C2 ProviderOffer. */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
+    /** C2 ProviderOffer. The booking link is asked for with the token. */
     public record OfferDto(
-            String providerOfferId, MoneyDto price, String bookingType, String bookingLink, List<SliceDto> slices) {
+            String providerOfferId, MoneyDto price, String bookingType, String bookingToken, List<SliceDto> slices) {
+
+        private static final String REDIRECT = "REDIRECT";
+
         static OfferDto from(ProviderOffer offer) {
             return new OfferDto(
                     offer.providerOfferId(),
-                    new MoneyDto(offer.price().amount(), offer.price().currency()),
-                    offer.bookingType(),
-                    offer.bookingLink(),
+                    new MoneyDto(offer.price().amountAsString(), offer.price().currency()),
+                    REDIRECT,
+                    offer.bookingToken().value(),
                     offer.slices().stream().map(SliceDto::from).toList());
+        }
+
+        /** Without the token. */
+        @Override
+        public String toString() {
+            return "OfferDto[providerOfferId=" + providerOfferId + "]";
         }
     }
 
@@ -35,7 +45,7 @@ public record ProviderSearchResultDto(String provider, boolean realCall, List<Of
     /** Same Slice shape as C1. */
     public record SliceDto(
             String origin, String destination, int durationMinutes, int stops, List<SegmentDto> segments) {
-        static SliceDto from(ProviderOffer.OfferSlice slice) {
+        static SliceDto from(ProviderOffer.Slice slice) {
             return new SliceDto(
                     slice.origin(),
                     slice.destination(),
@@ -45,7 +55,7 @@ public record ProviderSearchResultDto(String provider, boolean realCall, List<Of
         }
     }
 
-    /** Same Segment shape as C1. */
+    /** Same Segment shape as C1; the times are local, without a zone. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record SegmentDto(
             String carrier,
@@ -56,15 +66,15 @@ public record ProviderSearchResultDto(String provider, boolean realCall, List<Of
             String departure,
             String arrival,
             String aircraft) {
-        static SegmentDto from(ProviderOffer.OfferSegment segment) {
+        static SegmentDto from(ProviderOffer.Segment segment) {
             return new SegmentDto(
                     segment.carrier(),
                     segment.carrierName(),
                     segment.flightNumber(),
                     segment.origin(),
                     segment.destination(),
-                    segment.departure(),
-                    segment.arrival(),
+                    segment.departure().toString(),
+                    segment.arrival().toString(),
                     segment.aircraft());
         }
     }

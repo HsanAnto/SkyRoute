@@ -216,9 +216,9 @@ class GatewayRoutingIntegrationTest {
     }
 
     @Test
-    void answers504UpstreamTimeoutWhenSearchServiceIsSlowerThan4Seconds() {
+    void answers504UpstreamTimeoutWhenSearchServiceIsSlowerThan5Seconds() {
         SEARCH_STUB.stubFor(post(urlEqualTo(SEARCHES))
-                .willReturn(aResponse().withStatus(200).withFixedDelay(4_500).withBody("{}")));
+                .willReturn(aResponse().withStatus(200).withFixedDelay(5_500).withBody("{}")));
 
         long started = System.nanoTime();
         EntityExchangeResult<String> result = client.post()
@@ -240,7 +240,7 @@ class GatewayRoutingIntegrationTest {
                 .returnResult();
         Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
 
-        assertThat(elapsed).isBetween(Duration.ofMillis(3_900), Duration.ofMillis(4_500));
+        assertThat(elapsed).isBetween(Duration.ofMillis(4_900), Duration.ofMillis(5_500));
         assertThat(result.getResponseBody())
                 .contains("\"type\":\"/problems/upstream-timeout\"")
                 .contains("\"status\":504")

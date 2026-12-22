@@ -16,14 +16,15 @@ The project spends nothing on providers: real calls are budgeted with the quota 
 > Pricing and limits were checked in December 2026. Verify them on each provider's site before integrating.
 > The Amadeus Self-Service APIs were shut down in July 2026, so they are not used.
 
-In the `local` and `test` profiles, `provider-ignav` and `provider-serpapi` call WireMock by default; a real call happens only when a per-provider setting enables it. Automated tests never call a real provider API.
+In the `local` and `test` profiles, `provider-ignav` and `provider-serpapi` call WireMock by default; a real call happens only when a per-provider setting enables it (`IGNAV_REAL_API=true` for Ignav, together with its key). Automated tests never call a real provider API.
 
 ## Ignav
 
-- Endpoints used: one-way search and round-trip search. The "Book on..." link comes with the search results, so no extra call is made for it.
-- Authentication: API key header, read from an environment variable.
+- Endpoints used: one-way search, round-trip search and booking links.
+- A search answer has no link. The "Book on..." link of an offer is asked for once, when the traveler presses the button, because each lookup uses the allowance like a search. Of the links Ignav gives, one airline link for the whole trip is chosen, the exact flight first and then the cheapest; agencies are used only when a setting allows them.
+- Authentication: API key header, read from an environment variable. Ignav's address is fixed in the code, and only the adapter receives the key.
 - Role in SkyRoute: primary source of real fares and of the "Book on..." links.
-- In phase 0 `provider-ignav` is a stub that only talks to a WireMock stand-in, for the walking skeleton.
+- By default `provider-ignav` talks to a WireMock stand-in, whose answers are checked against Ignav's published specification.
 
 ## SerpApi - Google Flights
 
@@ -52,7 +53,8 @@ An in-house service that behaves like an airline reservation system:
 
 | Parameter | Initial value |
 | --- | --- |
-| Stored-result key | `search:v1:{provider}:{fingerprint}`. The fingerprint is the SHA-256 of the provider, origin, destination, both dates, each passenger count, cabin and currency; `v1` is the version of the stored format |
+| Stored-result key | `search:v2:{provider}:{fingerprint}`. The fingerprint is the SHA-256 of the provider, origin, destination, both dates, each passenger count, cabin and currency; `v2` is the version of the stored format |
+| Booking links | `search:link:v1:{provider}:{fingerprint}:{offer hash}`, kept until its search expires; `search:claim:v1:{provider}:{storing ID}:{offer hash}` marks a lookup that is running, for a few seconds |
 | Counters | One hash per provider without expiry, `quota:{provider}`, with the fields `lifetime`, `month:{yyyy-MM}`, `day:{yyyy-MM-dd}` and `failed:{yyyy-MM-dd}` (UTC) |
 | TTL for Ignav and SerpApi | 30 min |
 | TTL for Duffel (phase 4) | 10 min |
@@ -64,6 +66,7 @@ An in-house service that behaves like an airline reservation system:
 
 - Only successful real calls count. Cache hits and WireMock calls never count: each adapter answer says whether the call was real.
 - `search-service` **reserves** a call before making it: one step in Redis checks every limit and counts the call, so searches at the same time cannot pass a limit together ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)). Afterwards it **settles** the reservation: a successful real call stays counted; a simulated call and one that never reached the adapter are given back; a failed call is given back and counted as failed. When the outcome is unknown the call stays counted.
+- Searches and booking-link lookups share the counters. At a limit a lookup answers `503 /problems/provider-paused`; a link already looked up is still given.
 - When Redis cannot be reached no provider is called, because its allowance cannot be checked.
 - A skipped provider appears in the answer with status `SKIPPED_QUOTA`.
 - When every provider is skipped for quota, the search answers `200` with status `PARTIAL` and no offers, and the page says the flight sites are paused to protect free usage limits.

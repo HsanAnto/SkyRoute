@@ -1,6 +1,6 @@
 package com.skyroute.search.application;
 
-/** The offer is no longer stored, or was stored for other passengers (BR7.2). */
+/** The offer is no longer stored, was stored for other passengers, or is not known to its provider any more. */
 public class OfferGoneException extends RuntimeException {
 
     public OfferGoneException() {

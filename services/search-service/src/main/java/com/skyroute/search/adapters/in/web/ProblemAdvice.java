@@ -3,6 +3,7 @@ package com.skyroute.search.adapters.in.web;
 import com.skyroute.search.application.NoProviderAvailableException;
 import com.skyroute.search.application.OfferGoneException;
 import com.skyroute.search.application.OfferNotFoundException;
+import com.skyroute.search.application.ProviderPausedException;
 import com.skyroute.search.application.StoreUnavailableException;
 import com.skyroute.search.domain.InvalidRequestException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +37,7 @@ public class ProblemAdvice {
     static final String OFFER_UNAVAILABLE = "/problems/offer-unavailable";
     static final String PAYLOAD_TOO_LARGE = "/problems/payload-too-large";
     static final String NO_PROVIDER_AVAILABLE = "/problems/no-provider-available";
+    static final String PROVIDER_PAUSED = "/problems/provider-paused";
     static final String SERVICE_UNAVAILABLE = "/problems/service-unavailable";
     private static final String NO_TYPE = "about:blank";
 
@@ -94,7 +96,17 @@ public class ProblemAdvice {
                 HttpStatus.SERVICE_UNAVAILABLE,
                 NO_PROVIDER_AVAILABLE,
                 "No provider available",
-                "No flight provider answered the search.",
+                "No flight provider answered. Try again in a moment.",
+                request));
+    }
+
+    @ExceptionHandler(ProviderPausedException.class)
+    ResponseEntity<ProblemDetail> providerPaused(HttpServletRequest request) {
+        return answer(problem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                PROVIDER_PAUSED,
+                "Provider paused",
+                "The provider of this offer reached its usage limit for now.",
                 request));
     }
 

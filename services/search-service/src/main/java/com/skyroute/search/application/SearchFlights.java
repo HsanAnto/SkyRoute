@@ -39,8 +39,9 @@ public class SearchFlights {
     private final SearchMetricsPort metrics;
     private final Clock clock;
     private final LongSupplier nanoTime;
-    private final Supplier<String> searchIds;
+    private final Supplier<String> ids;
 
+    /** @param ids gives every search, and every storing of one, its own ID */
     @SuppressWarnings("java:S107") // one parameter per port; a holder object would only hide them
     public SearchFlights(
             ProviderProfile profile,
@@ -52,7 +53,7 @@ public class SearchFlights {
             SearchMetricsPort metrics,
             Clock clock,
             LongSupplier nanoTime,
-            Supplier<String> searchIds) {
+            Supplier<String> ids) {
         this.profile = profile;
         this.validator = validator;
         this.provider = provider;
@@ -62,7 +63,7 @@ public class SearchFlights {
         this.metrics = metrics;
         this.clock = clock;
         this.nanoTime = nanoTime;
-        this.searchIds = searchIds;
+        this.ids = ids;
     }
 
     /** What asking the provider gave, with the reservation still to be settled ({@code null} when there is none). */
@@ -84,13 +85,13 @@ public class SearchFlights {
         long latencyMs = (nanoTime.getAsLong() - started) / NANOS_PER_MILLI;
 
         ProviderRun run = attempt.run();
-        settleAndStore(attempt, request, fingerprint);
+        boolean stored = settleAndStore(attempt, request, fingerprint);
         ProviderOutcome outcome = new ProviderOutcome(
                 profile.provider(), run.status(), run.offers().size(), run.fromCache(), latencyMs);
         metrics.outcome(new OutcomeReport(outcome, run.reason(), run.leftOut()));
 
         SearchStatus status = SearchStatus.of(List.of(outcome.status())).orElseThrow(NoProviderAvailableException::new);
-        return new SearchResult(searchIds.get(), status, List.of(outcome), show(run, fingerprint, request));
+        return new SearchResult(ids.get(), status, List.of(outcome), show(run, fingerprint, request, stored));
     }
 
     /** Checked before the quota, so a stored result also answers when the quota is used up (BR4.1). */
@@ -143,28 +144,34 @@ public class SearchFlights {
 
     /**
      * Both are started before either is waited for, so together they take one use of the store and not two. A failure
-     * does not change the answer (BR4.5, BR5.5); the adapters have logged and counted it.
+     * does not lose the offers (BR4.5, BR5.5); the adapters have logged and counted it.
+     *
+     * @return whether the search is stored, so that its links can be asked for
      */
-    private void settleAndStore(Attempt attempt, SearchRequest request, String fingerprint) {
+    private boolean settleAndStore(Attempt attempt, SearchRequest request, String fingerprint) {
         ProviderRun run = attempt.run();
         CompletableFuture<Void> settled = attempt.reservation() == null
                 ? CompletableFuture.completedFuture(null)
                 : quota.settle(attempt.reservation(), run.callResult());
         boolean store = run.status() == ProviderStatus.OK && !run.fromCache() && profile.stored();
-        CompletableFuture<Void> stored = store
+        CompletableFuture<Boolean> stored = store
                 ? results.store(
                         profile.provider(),
                         fingerprint,
-                        new StoredResult(request.passengers(), run.offers()),
-                        profile.cacheDuration())
-                : CompletableFuture.completedFuture(null);
+                        new StoredResult(
+                                ids.get(),
+                                clock.instant().plus(profile.cacheDuration()),
+                                request.passengers(),
+                                run.offers()))
+                : CompletableFuture.completedFuture(run.fromCache());
         CompletableFuture.allOf(settled, stored).exceptionally(e -> null).join();
+        return stored.exceptionally(e -> false).join();
     }
 
-    private List<Offer> show(ProviderRun run, String fingerprint, SearchRequest request) {
+    private List<Offer> show(ProviderRun run, String fingerprint, SearchRequest request, boolean stored) {
         PriceConverter converter = new PriceConverter(rates.rates());
         return run.offers().stream()
-                .map(offer -> Offer.show(offer, profile.provider(), fingerprint, request.currency(), converter))
+                .map(offer -> Offer.show(offer, profile.provider(), fingerprint, request.currency(), converter, stored))
                 .sorted(Offer.SHOWN_ORDER)
                 .toList();
     }

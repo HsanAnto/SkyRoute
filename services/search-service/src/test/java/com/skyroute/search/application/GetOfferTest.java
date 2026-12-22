@@ -2,6 +2,8 @@ package com.skyroute.search.application;
 
 import static com.skyroute.search.domain.TestData.RATES;
 import static com.skyroute.search.domain.TestData.offer;
+import static com.skyroute.search.domain.TestData.offerWithToken;
+import static com.skyroute.search.domain.TestData.stored;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -15,14 +17,12 @@ import com.skyroute.search.domain.InvalidRequestException;
 import com.skyroute.search.domain.Offer;
 import com.skyroute.search.domain.OfferId;
 import com.skyroute.search.domain.PassengerCounts;
-import com.skyroute.search.domain.Passengers;
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
 import com.skyroute.search.domain.SearchKey;
-import com.skyroute.search.domain.StoredResult;
 import com.skyroute.search.domain.TestData;
 import java.time.Duration;
-import java.util.List;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +36,7 @@ class GetOfferTest {
     private static final String FINGERPRINT = new SearchKey(Provider.IGNAV, TestData.REQUEST).fingerprint();
     private static final String ID = new OfferId(Provider.IGNAV, "ign-001", FINGERPRINT).text();
     private static final PassengerCounts ONE_ADULT = new PassengerCounts(1, null, null);
+    private static final Instant EXPIRES = Instant.parse("2026-12-22T10:30:00Z");
 
     private final StoredResultsPort results = mock(StoredResultsPort.class);
     private final GetOffer getOffer = new GetOffer(
@@ -46,8 +47,23 @@ class GetOfferTest {
     @BeforeEach
     void storeOneSearch() {
         when(results.read(Provider.IGNAV, FINGERPRINT))
-                .thenReturn(Optional.of(
-                        new StoredResult(new Passengers(1, 0, 0), List.of(offer("ign-001", "1000.00", "USD")))));
+                .thenReturn(Optional.of(stored(
+                        EXPIRES,
+                        offer("ign-001", "1000.00", "USD"),
+                        offerWithToken("ign-002", "1100.00", "marker-token"))));
+    }
+
+    @Test
+    void anOfferWithATokenAndNoLinkSaysThatItsLinkCanBeAskedForAndNeverShowsTheToken() {
+        String withToken = new OfferId(Provider.IGNAV, "ign-002", FINGERPRINT).text();
+
+        Offer shown = getOffer.get(query(withToken, "USD", ONE_ADULT));
+
+        assertThat(shown.bookingLinkOnRequest()).isTrue();
+        assertThat(shown.bookingLink()).isNull();
+        assertThat(shown.toString()).doesNotContain("marker-token");
+        assertThat(getOffer.get(query(ID, "USD", ONE_ADULT)).bookingLinkOnRequest())
+                .isFalse();
     }
 
     @Test

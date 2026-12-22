@@ -19,7 +19,7 @@ sequenceDiagram
       R-->>SS: offers
     else cache miss and quota available
       SS->>R: reserve one call (checks every limit and counts it in one step)
-      SS->>P: POST /internal/v1/offers/search (3 s budget)
+      SS->>P: POST /internal/v1/offers/search (4 s budget)
       P-->>SS: offers (common model), real or WireMock
       SS->>R: store with TTL; settle the reservation
     else circuit open or quota exhausted
@@ -35,12 +35,48 @@ Text fallback: the gateway forwards the search with the correlation ID; `search-
 
 Notes:
 
-- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search has a 4 s deadline; each provider has a 3 s budget, and its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout.
+- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search ends within 4.8 s; each provider has a 4 s budget, and its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout.
 - When at least one provider answers, its offers are returned even if others failed. When none answers, the answer is `503 /problems/no-provider-available`; when all were skipped for quota it is `200` `PARTIAL` with no offers.
 - Settling gives back a simulated call and one that never reached the adapter, and counts a failed one as failed (see [Caching and quota strategy](03-providers.md#caching-and-quota-strategy)). Settling and storing run at the same time and take at most 200 ms.
 - When Redis cannot be reached, no provider is called and the search answers `503 /problems/no-provider-available`.
 - In phase 1 `search-service` calls only `provider-ignav`, without retry.
 - Phase 4 (optional): stream results progressively with Server-Sent Events, so the frontend renders each provider as it responds.
+
+## Booking link on request
+
+For an offer of a provider that gives its links apart from the search (Ignav). Each lookup uses the provider's allowance, so it happens only when the traveler presses "Book on...", and once for each offer.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant FE as Angular
+  participant GW as api-gateway
+  participant SS as search-service
+  participant R as Redis
+  participant P as Provider adapter
+
+  FE->>GW: POST /api/v1/offers/{offerId}/booking-link
+  GW->>SS: forward
+  SS->>R: read the stored search and the link
+  alt link already known
+    R-->>SS: link
+  else this request takes the claim
+    SS->>R: take the claim, then reserve one call
+    SS->>P: POST /internal/v1/offers/booking-link (3.5 s budget)
+    P-->>SS: link, no suitable link, or offer unknown
+    SS->>R: settle the reservation; store the link and end the claim
+  else another request holds the claim
+    SS->>R: look every 100 ms until the link or the end of the claim is there
+  end
+  SS-->>GW: available, with the link, or not
+  GW-->>FE: 200 OK
+```
+
+Text fallback: `search-service` reads the stored search and the link together. A known link is the answer. Otherwise one request takes the claim of the offer in one step in Redis, reserves a call, asks the adapter, settles, and stores the link; every other request waits for it and gives the same answer without a call.
+
+- The link is kept until its search expires. A claim whose holder dies disappears by itself, 6 s after it was taken.
+- When the quota is used up the answer is `503 /problems/provider-paused`; when the lookup fails, `503 /problems/no-provider-available`, and pressing again after 5 s makes a new lookup.
+- When the provider no longer knows the offer the answer is `410 /problems/offer-unavailable`, and the stored search is deleted so that the next one gets current offers.
 
 ## Booking on SkyRoute Air (orchestrated saga)
 

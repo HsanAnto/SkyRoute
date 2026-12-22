@@ -55,6 +55,8 @@ public abstract class ServiceTest {
     }
 
     protected static final String ADAPTER_PATH = "/internal/v1/offers/search";
+    protected static final String ADAPTER_LINK_PATH = "/internal/v1/offers/booking-link";
+    protected static final String LINK = "https://www.example.com/book?flight=marker-link";
     protected static final String CORRELATION_ID = "7f3c2a10-5b4e-4d2f-9a61-0c8e5d3b2e21";
     protected static final WireMockServer ADAPTER = new WireMockServer(options().dynamicPort());
 
@@ -109,6 +111,35 @@ public abstract class ServiceTest {
                 .withStatus(200)
                 .withHeader("Content-Type", "application/json")
                 .withBody(fixture("/adapter/ignav-two-offers.json"));
+    }
+
+    protected static void adapterAnswersLinks(ResponseDefinitionBuilder answer) {
+        ADAPTER.stubFor(post(urlEqualTo(ADAPTER_LINK_PATH)).willReturn(answer));
+    }
+
+    protected static ResponseDefinitionBuilder linkAnswer(int status, String body) {
+        return aResponse()
+                .withStatus(status)
+                .withHeader("Content-Type", status < 300 ? "application/json" : "application/problem+json")
+                .withBody(body);
+    }
+
+    protected static ResponseDefinitionBuilder linkFound() {
+        return linkAnswer(200, """
+                {"provider":"IGNAV","available":true,"bookingLink":"%s","latencyMs":5,"realCall":false}""".formatted(LINK));
+    }
+
+    /** Searches and gives the ID of one offer of the fixture, 0 or 1. */
+    protected String offerId(int position) {
+        return json(search(validSearch()))
+                .path("offers")
+                .path(position)
+                .path("offerId")
+                .asString();
+    }
+
+    protected HttpResponse<String> press(String offerId) {
+        return send(request("/api/v1/offers/" + offerId + "/booking-link").POST(HttpRequest.BodyPublishers.noBody()));
     }
 
     protected static LocalDate departure() {

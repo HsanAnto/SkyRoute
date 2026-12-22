@@ -58,7 +58,7 @@ Then the list shows "No airports match 'zzzz'"
 ### FR3 Flight search (phases 1 and 2)
 
 - **FR3.1** `POST /api/v1/searches` shall validate the request and answer `400` Problem Details naming each invalid field when: origin or destination is not a known IATA code; origin equals destination; departure date is in the past or more than 330 days ahead; return date is before departure date; passengers are outside the rules in FR3.7; cabin is not one of `ECONOMY`, `PREMIUM_ECONOMY`, `BUSINESS`, `FIRST`; currency is not one of `USD`, `EUR`, `COP`. (F1-1, RA-Q5, RA-Q6)
-- **FR3.2** The search shall query every active provider in parallel with a 3-second timeout per provider, one retry on a transient error, and a circuit breaker per provider; the total response time is bounded by the slowest provider's timeout. (F2-3, `docs/05`)
+- **FR3.2** The search shall query every active provider in parallel with a 4-second timeout per provider (corrected in U3), one retry on a transient error, and a circuit breaker per provider; the total response time is bounded by the slowest provider's timeout. (F2-3, `docs/05`)
 - **FR3.3** The response shall carry `status` `COMPLETE` when every active provider answered and `PARTIAL` when at least one failed or was skipped, plus one entry per provider with its status (`OK`, `TIMEOUT`, `ERROR`, `CIRCUIT_OPEN`, `SKIPPED_QUOTA`), offer count, whether it came from cache, and latency. (`docs/04`, F2-9)
 - **FR3.4** When at least one provider answers, its offers shall be returned even if others failed. When no provider answers, the response shall be a `503` Problem Details that says no provider could be reached. (protected partial-results behavior, intent statement)
 - **FR3.5** Results shall be cached per provider and search parameters for 30 minutes (Ignav, SerpApi); SkyRoute Air results are never cached. Cache TTLs are configuration, not code. (F1-4, `docs/03`)
@@ -84,7 +84,7 @@ Then the response is 503 with a Problem Details body and the page shows "We coul
 - **FR4.3** SerpApi real calls shall be counted per calendar month (UTC); at 90% of the configured monthly limit (default 250) the provider is skipped with `SKIPPED_QUOTA` until the next month. (F2-2, `docs/03`)
 - **FR4.4** Each real provider shall have a configurable daily cap on real calls (UTC day); when reached, the provider is skipped with `SKIPPED_QUOTA` until the next day. (RA-Q7)
 - **FR4.5** Only successful real calls count against quotas; cache hits and WireMock calls never count. (`docs/03`)
-- **FR4.6** "Book on..." shall use the booking link returned with the search results and make no extra provider call. (RA-Q7)
+- **FR4.6** "Book on..." shall use the booking link returned with the search results when there is one. Otherwise the link is asked for once, when the traveler presses, under the provider's quota. (RA-Q7; corrected in U3)
 
 Acceptance (FR4.2):
 ```
@@ -241,7 +241,7 @@ Then no booking.confirmed event exists in the outbox or on the topic
 | A4 | Results are shown 20 at a time with "Show more" | Keeps long lists responsive; no source sets a page size |
 | A5 | Seat surcharges are added to the fare shown on the seat map and at checkout; the results card shows the fare without seat surcharges | `docs/03` defines surcharges per seat type; the fare is known before a seat is chosen |
 | A6 | The record locator is 6 letters and digits | Airline convention |
-| A7 | Offer details for real-provider offers show the data returned with the search, with no re-validation call; re-validation applies to SkyRoute Air offers | Protects the Ignav and SerpApi allowances (RA-Q7) |
+| A7 | Offer details for real-provider offers show the data returned with the search, with no re-validation call (asking for a booking link may make one, corrected in U3); re-validation applies to SkyRoute Air offers | Protects the Ignav and SerpApi allowances (RA-Q7) |
 | A8 | Keycloak sign-up does not require email verification in this intent | Mailpit exists, but verification adds no value to the demos |
 | A9 | Sign-in is a page hosted by Keycloak; its headings and landmarks follow Keycloak's own theme | The page is not built by SkyRoute |
 | A10 | Fixed currency rates are set in configuration and changed by hand | No live rate source is in the tech stack |

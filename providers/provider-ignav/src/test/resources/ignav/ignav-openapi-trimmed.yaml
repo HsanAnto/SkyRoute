@@ -1,0 +1,241 @@
+# A trimmed copy of the public specification of Ignav, version 1.0.0.
+# Source: https://ignav.com/openapi.json, read on 2026-12-22.
+# Kept: the three operations SkyRoute uses and the schemas they need. Removed: the other operations, descriptions,
+# examples, the search variant of booking links, and the filters and baggage fields that SkyRoute never sends or reads.
+openapi: 3.1.0
+info:
+  title: Ignav Public API (trimmed)
+  version: 1.0.0
+servers:
+  - url: https://ignav.com
+security:
+  - ApiKeyAuth: []
+paths:
+  /api/fares/one-way:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OneWayRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FareSearchResponseModel' }
+        # 400, 401, 402, 403, 424, 429 and 503 answer with ErrorResponseModel.
+        default:
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponseModel' }
+  /api/fares/round-trip:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoundTripRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FareSearchResponseModel' }
+        # The same errors as the one-way search.
+        default:
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponseModel' }
+  /api/fares/booking-links:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingLinksRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingOptionsResponseModel' }
+        # The same errors as the searches, and 404.
+        default:
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponseModel' }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  schemas:
+    OneWayRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, departure_date]
+      properties:
+        origin: { type: string }
+        destination: { type: string }
+        departure_date: { type: string, format: date }
+        adults: { type: integer, minimum: 1, default: 1 }
+        children: { type: integer, minimum: 0, default: 0 }
+        infants_in_seat: { type: integer, minimum: 0, default: 0 }
+        infants_on_lap: { type: integer, minimum: 0, default: 0 }
+        cabin_class: { type: string, enum: [economy, premium_economy, business, first], default: economy }
+        allow_third_party: { type: boolean, default: false }
+        market: { type: string, default: US }
+    RoundTripRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, departure_date, return_date]
+      properties:
+        origin: { type: string }
+        destination: { type: string }
+        departure_date: { type: string, format: date }
+        return_date: { type: string, format: date }
+        adults: { type: integer, minimum: 1, default: 1 }
+        children: { type: integer, minimum: 0, default: 0 }
+        infants_in_seat: { type: integer, minimum: 0, default: 0 }
+        infants_on_lap: { type: integer, minimum: 0, default: 0 }
+        cabin_class: { type: string, enum: [economy, premium_economy, business, first], default: economy }
+        allow_third_party: { type: boolean, default: false }
+        market: { type: string, default: US }
+    FareSearchResponseModel:
+      type: object
+      additionalProperties: true
+      required: [origin, destination, departure_date, itineraries, observed_at]
+      properties:
+        origin: { type: string }
+        destination: { type: string }
+        departure_date: { type: string }
+        return_date: { type: string }
+        itineraries:
+          type: array
+          items: { $ref: '#/components/schemas/ItineraryModel' }
+        observed_at:
+          anyOf:
+            - { type: string, format: date-time }
+            - { type: 'null' }
+    ItineraryModel:
+      type: object
+      additionalProperties: true
+      required: [cabin_class, has_mixed_carriers, ignav_id, outbound, price]
+      properties:
+        cabin_class: { type: string }
+        has_mixed_carriers: { type: boolean }
+        ignav_id: { type: string }
+        outbound: { $ref: '#/components/schemas/LegModel' }
+        inbound: { $ref: '#/components/schemas/LegModel' }
+        price: { $ref: '#/components/schemas/PriceModel' }
+    LegModel:
+      type: object
+      additionalProperties: true
+      required: [segments]
+      properties:
+        carrier: { type: string }
+        duration_minutes: { type: integer }
+        segments:
+          type: array
+          items: { $ref: '#/components/schemas/SegmentModel' }
+    SegmentModel:
+      type: object
+      additionalProperties: true
+      required:
+        - marketing_carrier_code
+        - marketing_carrier_name
+        - flight_number
+        - operating_carrier_code
+        - operating_carrier_name
+        - departure_airport
+        - departure_time_local
+        - departure_timezone
+        - departure_time_utc
+        - arrival_airport
+        - arrival_time_local
+        - arrival_timezone
+        - arrival_time_utc
+        - duration_minutes
+        - aircraft
+      properties:
+        marketing_carrier_code: { anyOf: [{ type: string }, { type: 'null' }] }
+        marketing_carrier_name: { anyOf: [{ type: string }, { type: 'null' }] }
+        flight_number: { anyOf: [{ type: string }, { type: 'null' }] }
+        operating_carrier_code: { anyOf: [{ type: string }, { type: 'null' }] }
+        operating_carrier_name: { anyOf: [{ type: string }, { type: 'null' }] }
+        departure_airport: { type: string }
+        departure_time_local: { type: string }
+        departure_timezone: { anyOf: [{ type: string }, { type: 'null' }] }
+        departure_time_utc: { anyOf: [{ type: string }, { type: 'null' }] }
+        arrival_airport: { type: string }
+        arrival_time_local: { type: string }
+        arrival_timezone: { anyOf: [{ type: string }, { type: 'null' }] }
+        arrival_time_utc: { anyOf: [{ type: string }, { type: 'null' }] }
+        duration_minutes: { type: integer }
+        aircraft: { anyOf: [{ type: string }, { type: 'null' }] }
+    PriceModel:
+      type: object
+      additionalProperties: true
+      required: [amount, currency, status]
+      properties:
+        amount: { type: number }
+        currency: { type: string }
+        status: { type: string, enum: [verified, unverified] }
+    BookingLinksRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        ignav_id: { anyOf: [{ type: string }, { type: 'null' }] }
+        allow_third_party: { anyOf: [{ type: boolean }, { type: 'null' }] }
+    BookingOptionsResponseModel:
+      type: object
+      additionalProperties: true
+      required: [itinerary, booking_options]
+      properties:
+        itinerary: { $ref: '#/components/schemas/BookingItineraryModel' }
+        booking_options:
+          type: array
+          items: { $ref: '#/components/schemas/BookingOptionModel' }
+    BookingItineraryModel:
+      type: object
+      additionalProperties: true
+      required: [outbound, price]
+      properties:
+        outbound: { $ref: '#/components/schemas/LegModel' }
+        inbound: { $ref: '#/components/schemas/LegModel' }
+        price: { $ref: '#/components/schemas/PriceModel' }
+        cabin_class: { type: string }
+        has_mixed_carriers: { type: boolean }
+    BookingOptionModel:
+      type: object
+      additionalProperties: true
+      required: [legs, links]
+      properties:
+        legs:
+          type: array
+          items: { type: string, enum: [outbound, inbound] }
+        links:
+          type: array
+          items: { $ref: '#/components/schemas/BookingLinkModel' }
+    BookingLinkModel:
+      type: object
+      additionalProperties: true
+      required: [provider_name, url]
+      properties:
+        provider_name: { type: string }
+        provider_type: { type: string, enum: [airline, third_party] }
+        specificity: { type: string, enum: [exact_flight, search_results] }
+        fare_name: { type: string }
+        price: { $ref: '#/components/schemas/PriceModel' }
+        url: { type: string }
+    ErrorResponseModel:
+      type: object
+      additionalProperties: true
+      required: [error]
+      properties:
+        error: { $ref: '#/components/schemas/ErrorDetailModel' }
+    ErrorDetailModel:
+      type: object
+      additionalProperties: true
+      required: [type, code, message]
+      properties:
+        type: { type: string }
+        code: { type: string }
+        message: { type: string }
+        field: { type: string }

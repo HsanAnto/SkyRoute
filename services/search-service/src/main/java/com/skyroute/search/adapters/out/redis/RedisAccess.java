@@ -37,7 +37,10 @@ public class RedisAccess implements SmartLifecycle {
         READ,
         RESERVE,
         SETTLE,
-        STORE
+        STORE,
+        CLAIM,
+        FOLLOW,
+        FINISH
     }
 
     static final String FAILURES = "skyroute.redis.failures";

@@ -1,6 +1,7 @@
 package com.skyroute.search.config;
 
 import com.skyroute.search.adapters.in.web.CorrelationIdFilter;
+import com.skyroute.search.adapters.out.telemetry.LinkTelemetry;
 import com.skyroute.search.adapters.out.telemetry.SearchTelemetry;
 import io.micrometer.common.KeyValue;
 import io.micrometer.core.instrument.config.MeterFilter;
@@ -72,5 +73,11 @@ public class CorrelationTelemetryConfiguration {
     @Bean
     MeterFilter noAutomaticTimerForTheProviderSpan() {
         return MeterFilter.denyNameStartsWith(SearchTelemetry.OBSERVATION);
+    }
+
+    /** The span {@code booking.link} has its own timer, {@code skyroute.booking.link.duration}. */
+    @Bean
+    MeterFilter noAutomaticTimerForThePressSpan() {
+        return MeterFilter.denyNameStartsWith(LinkTelemetry.OBSERVATION);
     }
 }

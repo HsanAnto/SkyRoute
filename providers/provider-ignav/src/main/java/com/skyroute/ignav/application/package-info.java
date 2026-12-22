@@ -1,2 +1,2 @@
-/** Application layer of the Ignav adapter: the search use case and the port to the Ignav API. */
+/** Application layer of the Ignav adapter: the two use cases and their ports. */
 package com.skyroute.ignav.application;

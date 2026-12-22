@@ -121,10 +121,11 @@ Every timeout is a total time, connection included, and each inner limit fires b
 | Call | Timeout | Retries | Circuit breaker |
 | --- | --- | --- | --- |
 | browser to gateway | 10 s | 0 | No |
-| gateway to each service | 4 s | 0 | No |
-| search (whole fan-out) | 4 s deadline for the answer | - | - |
-| search to each provider | 3 s | 1, inside the 3 s budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
-| adapter to its external provider (or WireMock) | 2 s | 0 | No |
+| gateway to `search-service` | 5 s | 0 | No |
+| gateway to each other service | 4 s | 0 | No |
+| search (whole fan-out) | 4.8 s for the answer; 4.5 s for a booking link | - | - |
+| search to each provider | 4 s for a search, 3.5 s for a booking link | 1 for a search, inside its budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
+| adapter to its external provider (or WireMock) | 3.7 s for a search, 3.2 s for a booking link | 0 | No |
 | booking to skyroute-air | 2 s | 0 (operations use the booking ID as idempotency key), except ticketing: up to 2 retries after 1 s and 2 s, within the 30 s payment grace | Yes |
 | booking to payment | 3 s | 1, with the same idempotency key | Yes |
 
@@ -135,7 +136,7 @@ When the gateway cannot get an answer from a service it answers with Problem Det
 ## Data
 
 - **One database per service** on a single PostgreSQL instance (local and RDS), with separate schemas and users. Migrations with Flyway, added with the first service that has a database (`skyroute-air`, phase 2). Migrations are forward-only and stay compatible with the previous version (expand, then contract).
-- **Redis** for per-provider search cache, provider quota counters (Ignav lifetime total, SerpApi monthly, daily cap per real provider) and gateway rate limiting. `search-service` checks the counters before calling a provider ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)).
+- **Redis** for per-provider search cache, the booking links of its offers, provider quota counters (Ignav lifetime total, SerpApi monthly, daily cap per real provider) and gateway rate limiting. `search-service` checks the counters before calling a provider ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)).
 - **Exchange rates:** fixed USD, EUR and COP rates in one configuration file (`infra/config/exchange-rates.yaml`, schema in `contracts/config/`), mounted read-only into `search-service` and `booking-service`, which convert prices. Amounts are decimal values, never floating point.
 - **Airports:** the OurAirports open dataset, loaded by `search-service` at startup (license to be verified during integration); if that is trimmed, a static list of the 15 SkyRoute Air airports plus the 50 busiest airports in the Americas and Europe.
 

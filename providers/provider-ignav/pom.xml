@@ -15,7 +15,7 @@
   <artifactId>provider-ignav</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <name>provider-ignav</name>
-  <description>SkyRoute Ignav provider adapter (phase 0 stub against the WireMock stand-in)</description>
+  <description>SkyRoute Ignav provider adapter: fares and booking links, from the stand-in or from Ignav</description>
 
   <properties>
     <java.version>25</java.version>
@@ -66,6 +66,11 @@
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+    <!-- Version from the Spring Cloud BOM -->
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-timelimiter</artifactId>
     </dependency>
 
     <!-- Tests -->

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "type": "not_found",
+    "code": "ignav_id_not_found",
+    "message": "The itinerary is not known.",
+    "field": "ignav_id"
+  }
+}

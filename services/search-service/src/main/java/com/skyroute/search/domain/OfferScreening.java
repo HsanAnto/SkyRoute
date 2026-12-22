@@ -56,6 +56,7 @@ public final class OfferScreening {
                 price(raw),
                 BookingType.of(raw.bookingType()).orElse(null),
                 BookingLink.of(raw.bookingLink()).orElse(null),
+                BookingToken.of(raw.bookingToken()).orElse(null),
                 slices(raw.slices()));
     }
 

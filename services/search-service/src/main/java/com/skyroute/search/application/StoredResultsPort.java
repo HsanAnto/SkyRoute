@@ -2,7 +2,6 @@ package com.skyroute.search.application;
 
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.StoredResult;
-import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -16,6 +15,9 @@ public interface StoredResultsPort {
      */
     Optional<StoredResult> read(Provider provider, String searchFingerprint);
 
-    /** Starts storing a result. A failure is already logged and counted when the future completes. */
-    CompletableFuture<Void> store(Provider provider, String searchFingerprint, StoredResult result, Duration duration);
+    /**
+     * Starts storing a result until its {@code expiresAt}. The future says whether it was stored: a result that is too
+     * large is not. A failure is already logged and counted when the future completes.
+     */
+    CompletableFuture<Boolean> store(Provider provider, String searchFingerprint, StoredResult result);
 }

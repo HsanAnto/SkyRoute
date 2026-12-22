@@ -1,0 +1,121 @@
+{
+  "origin": "BOG",
+  "destination": "MAD",
+  "departure_date": "2027-01-20",
+  "return_date": "2027-02-01",
+  "itineraries": [
+    {
+      "ignav_id": "stand-in-round-trip-1",
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "price": {
+        "amount": 1820.00,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "Iberia",
+        "duration_minutes": 645,
+        "segments": [
+          {
+            "marketing_carrier_code": "IB",
+            "marketing_carrier_name": "Iberia",
+            "flight_number": "6586",
+            "operating_carrier_code": "IB",
+            "operating_carrier_name": "Iberia",
+            "departure_airport": "BOG",
+            "departure_time_local": "2027-01-20T15:35:00",
+            "departure_timezone": "America/Bogota",
+            "departure_time_utc": "2027-01-20T20:35:00Z",
+            "arrival_airport": "MAD",
+            "arrival_time_local": "2027-01-21T08:20:00",
+            "arrival_timezone": "Europe/Madrid",
+            "arrival_time_utc": "2027-01-21T07:20:00Z",
+            "duration_minutes": 645,
+            "aircraft": "A350"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "Iberia",
+        "duration_minutes": 660,
+        "segments": [
+          {
+            "marketing_carrier_code": "IB",
+            "marketing_carrier_name": "Iberia",
+            "flight_number": "6585",
+            "operating_carrier_code": "IB",
+            "operating_carrier_name": "Iberia",
+            "departure_airport": "MAD",
+            "departure_time_local": "2027-02-01T12:00:00",
+            "departure_timezone": "Europe/Madrid",
+            "departure_time_utc": "2027-02-01T11:00:00Z",
+            "arrival_airport": "BOG",
+            "arrival_time_local": "2027-02-01T17:00:00",
+            "arrival_timezone": "America/Bogota",
+            "arrival_time_utc": "2027-02-01T22:00:00Z",
+            "duration_minutes": 660,
+            "aircraft": "A350"
+          }
+        ]
+      }
+    },
+    {
+      "ignav_id": "stand-in-round-trip-2",
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "price": {
+        "amount": 1975.25,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "Avianca",
+        "duration_minutes": 650,
+        "segments": [
+          {
+            "marketing_carrier_code": "AV",
+            "marketing_carrier_name": "Avianca",
+            "flight_number": "26",
+            "operating_carrier_code": "AV",
+            "operating_carrier_name": "Avianca",
+            "departure_airport": "BOG",
+            "departure_time_local": "2027-01-20T19:05:00",
+            "departure_timezone": "America/Bogota",
+            "departure_time_utc": "2027-01-21T00:05:00Z",
+            "arrival_airport": "MAD",
+            "arrival_time_local": "2027-01-21T11:55:00",
+            "arrival_timezone": "Europe/Madrid",
+            "arrival_time_utc": "2027-01-21T10:55:00Z",
+            "duration_minutes": 650,
+            "aircraft": "B787"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "Avianca",
+        "duration_minutes": 655,
+        "segments": [
+          {
+            "marketing_carrier_code": "AV",
+            "marketing_carrier_name": "Avianca",
+            "flight_number": "27",
+            "operating_carrier_code": "AV",
+            "operating_carrier_name": "Avianca",
+            "departure_airport": "MAD",
+            "departure_time_local": "2027-02-01T14:10:00",
+            "departure_timezone": "Europe/Madrid",
+            "departure_time_utc": "2027-02-01T13:10:00Z",
+            "arrival_airport": "BOG",
+            "arrival_time_local": "2027-02-01T19:05:00",
+            "arrival_timezone": "America/Bogota",
+            "arrival_time_utc": "2027-02-02T00:05:00Z",
+            "duration_minutes": 655,
+            "aircraft": "B787"
+          }
+        ]
+      }
+    }
+  ],
+  "observed_at": "2026-12-22T10:00:00Z"
+}

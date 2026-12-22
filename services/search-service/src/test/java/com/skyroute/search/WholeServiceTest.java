@@ -1,13 +1,14 @@
 package com.skyroute.search;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import com.skyroute.search.support.RedisContainers;
 import com.skyroute.search.support.RedisTestClient;
 import com.skyroute.search.support.TcpProxy;
@@ -45,6 +46,7 @@ class WholeServiceTest {
     private static final HttpClient HTTP =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private static final String ADAPTER_PATH = "/internal/v1/offers/search";
+    private static final String ADAPTER_LINK_PATH = "/internal/v1/offers/booking-link";
     private static final Pattern OFFER_ID = Pattern.compile("\"offerId\":\"([^\"]+)\"");
 
     private static RedisTestClient redis;
@@ -102,16 +104,85 @@ class WholeServiceTest {
     void theLongestPathEndsBeforeTheGatewayGivesUp() {
         start();
         proxy.delay(Duration.ofMillis(150));
-        adapterAnswers(okAnswer().withFixedDelay(2_900));
+        adapterAnswers(okAnswer().withFixedDelay(3_900));
 
         long started = System.nanoTime();
         assertThat(search(30).statusCode()).isEqualTo(200);
-        assertThat(since(started)).isBetween(Duration.ofMillis(3_300), Duration.ofMillis(3_800));
+        assertThat(since(started)).isBetween(Duration.ofMillis(4_200), Duration.ofMillis(4_800));
 
         adapterAnswers(okAnswer().withFixedDelay(10_000));
         started = System.nanoTime();
         assertThat(search(31).statusCode()).isEqualTo(503);
-        assertThat(since(started)).isBetween(Duration.ofMillis(3_400), Duration.ofMillis(3_800));
+        assertThat(since(started)).isBetween(Duration.ofMillis(4_300), Duration.ofMillis(4_800));
+    }
+
+    @Test
+    void theLongestPressEndsBeforeTheGatewayGivesUp() {
+        start();
+        String offer = pressPath(search(30));
+        proxy.delay(Duration.ofMillis(100));
+        adapterAnswersLinks(linkFound().withFixedDelay(10_000));
+
+        long started = System.nanoTime();
+        CompletableFuture<HttpResponse<String>> waiting = CompletableFuture.supplyAsync(() -> {
+            awaitClaim();
+            return post(offer);
+        });
+        assertThat(post(offer).statusCode()).isEqualTo(503);
+        assertThat(since(started)).isBetween(Duration.ofMillis(3_500), Duration.ofMillis(4_500));
+        assertThat(waiting.join().statusCode()).isEqualTo(503);
+        assertThat(since(started)).as("the press that waited").isLessThan(Duration.ofMillis(4_500));
+
+        assertThat(linkCalls()).as("one call for both").isEqualTo(1);
+        assertThat(redis.hash("quota:IGNAV")).as("given back").containsEntry("lifetime", "0");
+    }
+
+    @Test
+    void aLinkThatIsKnownNeedsNoAdapterAndSurvivesRedisGoingAway() throws InterruptedException {
+        start();
+        adapterAnswersLinks(linkFound());
+        String offer = pressPath(search(30));
+        HttpResponse<String> first = post(offer);
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(first.body()).contains("https://www.example.com/book");
+        adapter.stop();
+        assertThat(post(offer).body()).isEqualTo(first.body());
+
+        proxy.down();
+        long started = System.nanoTime();
+        HttpResponse<String> withoutRedis = post(offer);
+        assertThat(withoutRedis.statusCode()).isEqualTo(503);
+        assertThat(withoutRedis.body()).contains("/problems/service-unavailable");
+        assertThat(since(started)).as("nobody waits for Redis").isLessThan(Duration.ofMillis(500));
+
+        proxy.up();
+        started = System.nanoTime();
+        while (post(offer).statusCode() != 200) {
+            assertThat(since(started)).as("Redis did not come back").isLessThan(Duration.ofSeconds(10));
+            Thread.sleep(50);
+        }
+        assertThat(post(offer).body()).isEqualTo(first.body());
+    }
+
+    @Test
+    void aStopDuringAPressAnswersItAndSettlesItsReservation() {
+        start();
+        adapterAnswersLinks(linkFound().withFixedDelay(2_000));
+        String offer = pressPath(search(30));
+        CompletableFuture<HttpResponse<String>> running = CompletableFuture.supplyAsync(() -> post(offer));
+        awaitClaim();
+        while (linkCalls() == 0) {
+            pause();
+        }
+
+        service.close();
+
+        assertThat(running.join().statusCode()).isEqualTo(200);
+        assertThat(redis.hash("quota:IGNAV"))
+                .as("the simulated call was given back")
+                .containsEntry("lifetime", "0");
+        assertThat(redis.redis.keys("search:link:*")).hasSize(1);
+        assertThat(redis.redis.keys("search:claim:*")).isEmpty();
     }
 
     @Test
@@ -254,6 +325,24 @@ class WholeServiceTest {
         return send(HttpRequest.newBuilder(URI.create(address("local.server.port") + path)));
     }
 
+    private HttpResponse<String> post(String path) {
+        return send(HttpRequest.newBuilder(URI.create(address("local.server.port") + path))
+                .POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    /** Waits until a press holds the claim of an offer. */
+    private static void awaitClaim() {
+        long started = System.nanoTime();
+        while (redis.redis.keys("search:claim:*").isEmpty()) {
+            assertThat(since(started)).as("no press took the claim").isLessThan(Duration.ofSeconds(5));
+            pause();
+        }
+    }
+
+    private int linkCalls() {
+        return adapter.findAll(postRequestedFor(urlEqualTo(ADAPTER_LINK_PATH))).size();
+    }
+
     private String health() {
         return send(HttpRequest.newBuilder(URI.create(address("local.management.port") + "/actuator/health")))
                 .body();
@@ -264,9 +353,17 @@ class WholeServiceTest {
     }
 
     private static String offerPath(HttpResponse<String> search) {
+        return "/api/v1/offers/" + firstOfferId(search) + "?currency=EUR&adults=1";
+    }
+
+    private static String pressPath(HttpResponse<String> search) {
+        return "/api/v1/offers/" + firstOfferId(search) + "/booking-link";
+    }
+
+    private static String firstOfferId(HttpResponse<String> search) {
         var id = OFFER_ID.matcher(search.body());
         assertThat(id.find()).isTrue();
-        return "/api/v1/offers/" + id.group(1) + "?currency=EUR&adults=1";
+        return id.group(1);
     }
 
     private static HttpResponse<String> send(HttpRequest.Builder request) {
@@ -281,7 +378,20 @@ class WholeServiceTest {
     }
 
     private void adapterAnswers(ResponseDefinitionBuilder answer) {
-        adapter.stubFor(post(urlEqualTo(ADAPTER_PATH)).willReturn(answer));
+        adapter.stubFor(WireMock.post(urlEqualTo(ADAPTER_PATH)).willReturn(answer));
+    }
+
+    private void adapterAnswersLinks(ResponseDefinitionBuilder answer) {
+        adapter.stubFor(WireMock.post(urlEqualTo(ADAPTER_LINK_PATH)).willReturn(answer));
+    }
+
+    private static ResponseDefinitionBuilder linkFound() {
+        return aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                        {"provider":"IGNAV","available":true,"bookingLink":"https://www.example.com/book",\
+                        "latencyMs":5,"realCall":false}""");
     }
 
     private static ResponseDefinitionBuilder okAnswer() {

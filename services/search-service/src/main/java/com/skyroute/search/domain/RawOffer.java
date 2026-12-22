@@ -12,6 +12,7 @@ public record RawOffer(
         String currency,
         String bookingType,
         String bookingLink,
+        String bookingToken,
         List<RawSlice> slices) {
 
     /** One direction of the trip as sent. The number of stops is not read: it follows from the segments. */

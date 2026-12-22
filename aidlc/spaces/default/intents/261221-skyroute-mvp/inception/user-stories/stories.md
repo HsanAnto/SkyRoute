@@ -6,7 +6,7 @@ Priorities: **Must**, **Could** (trim candidate, owner decides at a phase review
 
 ## Settled defaults (from answers Q3 to Q5 and the requirements review)
 
-- **D1 Search deadline**: one overall search deadline of 4 s; each provider has a 3 s budget; its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout. (Q3, review R-01)
+- **D1 Search deadline**: a search answers inside the gateway's 5 s; each provider has a 4 s budget (corrected in U3); its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout. (Q3, review R-01)
 - **D2 Payment edge cases**: a payment timeout keeps the booking in `PAYMENT_PENDING` and a retry with the same `Idempotency-Key` never charges twice; a payment started before the hold expired may finish within a 30 s grace; if a seat was taken by someone else in that window, the booking moves to `EXPIRED` and the payment is marked refunded; cancelling is not possible while a payment is in progress. (Q4, review R-02)
 - **D3 Passenger ages**: adult 12 or older, child 2 to 11, infant under 2, measured on the date of the last flight in the booking. (Q5, review R-03)
 - **D4 All providers skipped for quota**: the search answers `200` with status `PARTIAL`, no offers, and every provider `SKIPPED_QUOTA`; the page says "Flight sites are paused to protect free usage limits. Try again tomorrow." (review R-04)
@@ -92,9 +92,9 @@ Priority: Must. Depends on: US2.2. Traces: FR6.1, FR6.2, FR6.8.
 As Lucia (P1), I want to open the provider's checkout for a flight I like, so that I can buy it there.
 Priority: Must. Depends on: US2.3. Traces: FR7.1, FR4.6.
 
-- **AC2.4.1** Given a real-provider offer, when I press "Book on Ignav", then the provider's link opens in a new tab and the button's accessible name says it opens a new tab.
-- **AC2.4.2** Given that press, when I check the provider call count, then no extra call to the provider was made (the link came with the search).
-- **AC2.4.3** Given an offer whose link is missing, when results show, then its button is disabled with the text "Link unavailable".
+- **AC2.4.1** Given a real-provider offer, when I press "Book on Ignav", then the provider's link, asked for at that moment when the search did not bring it, opens in a new tab and the button's accessible name says it opens a new tab.
+- **AC2.4.2** Given that press, when I check the provider call count, then at most one call was made for that offer, reserved under the provider's limits, and pressing again while the search is stored makes none. After a failure, pressing again may make another. (corrected in U3)
+- **AC2.4.3** Given an offer with no link and none that can be asked for, when results show, or after a press that found none, then its button is disabled with the text "Link unavailable".
 
 ### US2.5 See prices in my currency
 As Lucia (P1), I want prices in USD, EUR or COP, so that I compare without converting in my head.
@@ -133,14 +133,14 @@ Priority: Must. Depends on: US2.3. Traces: FR3.2, FR8.1.
 
 - **AC3.1.1** Given the three providers are active, when I search BOG to MAD, then results include offers from all three and the answer arrives within 4 s.
 - **AC3.1.2** Given SkyRoute Air, when I search between two of its 15 airports, then it returns flights from its generated schedule priced by base fare x load factor x advance-purchase factor.
-- **AC3.1.3** Given a provider fails fast with a server error, when the search runs, then it is retried once within its 3 s budget; a provider that times out is not retried (D1).
+- **AC3.1.3** Given a provider fails fast with a server error, when the search runs, then it is retried once within its 4 s budget; a provider that times out is not retried (D1).
 
 ### US3.2 Keep searching when a provider fails
 As Lucia (P1), I want results even when a site is down or slow, so that one failure never leaves me with nothing.
 Priority: Must (protected). Depends on: US3.1. Traces: FR3.3, FR3.4, FR6.8, NFR1, NFR4.
 
 - **AC3.2.1** Given SkyRoute Air returns errors, when I search, then the answer has status `PARTIAL`, SkyRoute Air `ERROR`, and offers from Ignav and SerpApi.
-- **AC3.2.2** Given a provider takes longer than 3 s, when I search, then it is marked `TIMEOUT` and the others' offers arrive within the 4 s deadline.
+- **AC3.2.2** Given a provider takes longer than 4 s, when I search, then it is marked `TIMEOUT` and the others' offers arrive within the gateway's 5 s.
 - **AC3.2.3** Given a provider failed repeatedly, when its circuit breaker opens, then later searches mark it `CIRCUIT_OPEN` without waiting for it.
 - **AC3.2.4** Given every provider fails, when I search, then the API answers `503` with Problem Details and the page says "We could not reach any flight site right now." with "Try again".
 - **AC3.2.5** Given WireMock latencies from D7 and SkyRoute Air chaos at 100% errors, when k6 runs searches, then p95 is under 5 s.

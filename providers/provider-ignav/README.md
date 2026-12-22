@@ -2,19 +2,29 @@
 
 Adapter between SkyRoute and the Ignav flight search API. Spring Boot 4 (Web MVC) on Java 25.
 
-It serves the internal provider contract C2 (`POST /internal/v1/offers/search`) and translates each Ignav
-itinerary into a C2 `ProviderOffer`: booking type `REDIRECT`, price as a decimal string with its currency, one
-slice built from the legs.
+It serves the internal provider contract C2 and translates it to Ignav's published API and back:
 
-In phase 0 (walking skeleton) it talks only to a WireMock stand-in of Ignav
-(`infra/docker-compose/wiremock/ignav/`), needs no API key, prefixes every offer ID with `stub_` and answers
-`realCall: false`. Phase 1 (story F1-3) connects the real API.
+| C2 operation | Ignav operation |
+| --- | --- |
+| `POST /internal/v1/offers/search` | `POST /api/fares/one-way` or `/api/fares/round-trip` |
+| `POST /internal/v1/offers/booking-link` | `POST /api/fares/booking-links` |
 
-- When Ignav fails, answers badly or does not answer within 2 s, the answer is `502 /problems/provider-error`
-  (inside search-service's 3 s budget).
-- An invalid request answers `400 /problems/validation`.
-- `X-Correlation-Id` is read (or created), echoed, logged as `correlationId` and added to spans as `correlation.id`.
-- Automated tests never call the real Ignav API; they use WireMock.
+- An offer has booking type `REDIRECT`, the price as a decimal string in the currency Ignav states, one slice for each
+  direction and a `bookingToken`. The link is not part of it: Ignav gives links in a separate call, which uses the
+  allowance too, so `search-service` asks for one only when a traveler presses "Book on...".
+- An itinerary that cannot be shown correctly is left out and counted by reason, among them those with more than 3 stops
+  in one direction. Of an answer with more than 200 offers, the 200 cheapest are kept.
+- Every answer says whether the call was real (`realCall`). When Ignav fails, answers badly or is too slow, the answer is
+  `502 /problems/provider-error`; it has `realCall: true` when Ignav answered with success and may have charged the call.
+- A token that Ignav no longer knows answers `410 /problems/offer-unavailable`. An invalid request answers
+  `400 /problems/validation`.
+- `X-Correlation-Id` is read (or created), echoed, logged as `correlationId` and added to spans as `correlation.id`. It
+  is not sent to Ignav, and neither are the trace headers.
+- No automated test calls the real Ignav; they use WireMock.
+
+The adapter counts nothing and refuses nothing for quota: `search-service` reserves every call before it asks
+([ADR 0007](../../docs/adr/0007-provider-quotas-in-search-service.md)). Do not call this adapter around it while real
+calls are on.
 
 Contract: `contracts/openapi/provider-internal.yaml` (C2).
 
@@ -41,23 +51,110 @@ On its own, from this folder (needs an Ignav stand-in on `http://localhost:8099`
 
 ## Configure
 
-| Environment variable | Meaning | `local` default |
+| Environment variable | Meaning | Default |
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `local`, `test` or `aws` (phase 5) | `local` |
-| `IGNAV_BASE_URL` | Base URL of Ignav (the WireMock stand-in in phase 0) | `http://localhost:8099` |
-| `IGNAV_SEARCH_PATH` | Path of the Ignav search operation | `/v1/flights/search` |
-| `IGNAV_API_KEY_HEADER` | Name of the header carrying the key | `X-Api-Key` |
-| `IGNAV_API_KEY` | The Ignav API key. Empty in phase 0; the header is sent only when a key is set. Never commit it | empty |
-| `IGNAV_REAL_API` | `true` only when `IGNAV_BASE_URL` points to the real API; drives `realCall` in C2 answers | `false` |
+| `IGNAV_REAL_API` | The only switch for real calls. Exactly `true` turns them on, `false` keeps the stand-in | `false` |
+| `IGNAV_API_KEY` | Your Ignav key; used only while real calls are on. Never commit it | empty |
+| `IGNAV_BASE_URL` | Address of the stand-in; ignored while real calls are on | `http://localhost:8099` (`local`) |
+| `IGNAV_INCLUDE_AGENCIES` | `true` also uses fares and links of travel agencies, not only those of airlines | `false` |
+| `IGNAV_SEARCH_TIMEOUT_MS` | Total time for one search at Ignav, connect included | `3700` |
+| `IGNAV_LINK_TIMEOUT_MS` | Total time for one link lookup at Ignav | `3200` |
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 
-Fixed in `application.yml`: 2 s total time per call to Ignav, connect included, with a 1 s connect timeout
-inside it. Logs are ECS JSON on standard output; the API key is never logged.
+Connecting gets at most 1 s of each time limit. Keep each limit below the one of `search-service`
+(`PROVIDER_SEARCH_TIMEOUT_MS` and `PROVIDER_LINK_TIMEOUT_MS`); `scripts/verify.sh` checks it.
+
+### Where the key goes
+
+Ignav's address, its paths and the name of the key header are fixed in the code, so no setting can send the key to
+another place, and redirects are never followed. The key is not logged, traced or put in an error. It is in the
+environment of this one container, so anyone who can run Docker on your machine can read it. `docker compose config` and
+`docker inspect` print it: do not share their output.
+
+### When it does not start
+
+A missing key with real calls on, or a stand-in address that is empty or belongs to Ignav, stops the start. The last
+lines of the log name the setting and how to correct it, never the key. In Compose the container keeps restarting and
+`search-service` waits for it:
+
+```bash
+docker compose --profile apps ps provider-ignav
+docker compose --profile apps logs --tail 20 provider-ignav
+```
+
+## Real calls
+
+Ignav gives 1,000 free requests in total, once. SkyRoute stops at 90% of them, at 30 a day, and after 30 failed calls a
+day (settings of `search-service`).
+
+| Action | Calls to Ignav |
+| --- | --- |
+| A search | 1 |
+| An equal search within 30 minutes, or offer details | 0 |
+| The first press on "Book on..." of an offer | 1 |
+| Another press on the same offer while its search is stored, or many at once | 0 |
+| A press after a failed one, from 5 s later | 1 |
+
+### Turn them on
+
+From `infra/docker-compose/`:
+
+1. Put the key in `.env` as `IGNAV_API_KEY=...`. Git ignores that file.
+2. Set the lifetime counter to the usage Ignav's account page shows: "See or set a counter" in
+   `services/search-service/README.md`.
+3. Set `IGNAV_REAL_API=true` in `.env` and create the container again. `restart` would keep the old settings:
+
+   ```bash
+   docker compose --profile apps up -d provider-ignav
+   docker compose --profile apps logs provider-ignav | grep "Ignav calls"
+   ```
+
+   The log line says whether real calls are on or go to the stand-in.
+
+4. Clear the stored results with the command in `services/search-service/README.md`. Otherwise offers of the stand-in are
+   shown as real until they expire.
+
+`scripts/verify.sh` and `scripts/measure-search.sh` refuse to run while real calls are on.
+
+### Turn them off
+
+Set `IGNAV_REAL_API=false` in `.env`, then repeat the commands of steps 3 and 4. The key can stay.
+
+### Change the key
+
+Replace it in `.env` and create the container again as in step 3. If it leaked, revoke it on Ignav's site first.
+
+### First demo with a real key (pending)
+
+Ignav's documentation does not say everything the adapter assumes. When there is a key, make these calls through the
+gateway, so that each one is reserved and counted. They cost 4 calls, or 5 when the first offer has no link.
+
+| Call | What to check |
+| --- | --- |
+| BOG to MAD, one way, 1 adult, USD | Flights and times, time taken, length of the tokens, number of itineraries |
+| The same with 2 adults | Whether the price is the total for all passengers. If it is for one, stop: the mapping must change first |
+| BOG to MAD, round trip, 1 adult, COP | The return flights and the currency |
+| The booking link of one offer | The address and the time taken |
+
+## Prometheus queries
+
+At http://localhost:9090:
+
+| Question | Query |
+| --- | --- |
+| Real calls in the last day, by operation and result | `sum by (operation, result) (increase(skyroute_ignav_calls_seconds_count{real="true"}[1d]))` |
+| p95 of the calls to Ignav or its stand-in | `histogram_quantile(0.95, sum by (le, operation) (rate(skyroute_ignav_calls_seconds_bucket[5m])))` |
+| Itineraries left out, by reason | `sum by (reason) (increase(skyroute_ignav_left_out_total[1h]))` |
 
 ## Test
 
 ```bash
-./mvnw test      # domain unit tests, WireMock client and controller tests, contract and ArchUnit tests
+./mvnw test      # unit, WireMock, contract and ArchUnit tests
 ./mvnw verify    # tests plus JaCoCo coverage check: 70% lines overall, 80% lines in the domain package
 ./mvnw spotless:apply
 ```
+
+The stand-in's answers are in `infra/docker-compose/wiremock/ignav/`, the same files Compose uses. `StandInAnswersTest`
+checks them against `src/test/resources/ignav/ignav-openapi-trimmed.yaml`, a copy of the part of Ignav's published
+specification that SkyRoute uses. When Ignav changes its API, renew that copy by hand.
