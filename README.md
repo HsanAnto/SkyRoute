@@ -8,7 +8,7 @@ SkyRoute queries several flight providers in parallel (real and simulated), norm
 
 ## Status
 
-**Phase 0 - Foundation and walking skeleton: done. Phase 1 - Search with one provider: built;** its demo with real prices and its review come next. The search and results pages, `api-gateway`, `search-service` and `provider-ignav` run end to end on Docker Compose, with one trace per request in Jaeger. Calls to the real Ignav are off by default, and WireMock answers in its place. Code is added phase by phase (see the [Backlog](docs/07-backlog.md)); the MVP is phases 0 to 3.
+**Phase 0 - Foundation and walking skeleton: done. Phase 1 - Search with one provider: done;** a search from BOG to MAD shows real prices. Phase 2, the comparison of several providers, comes next. The search and results pages, `api-gateway`, `search-service` and `provider-ignav` run end to end on Docker Compose, with one trace per request in Jaeger. Calls to the real Ignav are off by default, and WireMock answers in its place. Code is added phase by phase (see the [Backlog](docs/07-backlog.md)); the MVP is phases 0 to 3.
 
 ## Running locally
 

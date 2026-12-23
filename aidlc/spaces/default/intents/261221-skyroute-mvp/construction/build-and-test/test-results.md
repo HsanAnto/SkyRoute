@@ -166,7 +166,7 @@ Not a missed target: every limit works as designed. But they do not fit the real
 | Raise the limits now, for example 6 s, 6.3 s and 7.5 s | Probably enough, but a guess | Effort: settings, tests and documents. Risk: may need a second change |
 | Keep 3.7 s and 3.2 s | Nothing changes | Real searches and links keep failing often, and may still use the allowance |
 
-**Decided on 2026-12-22, after the measurement.** Five more real calls took 3.1 s (one way), 7.5 s and 7.6 s (round trips), and 2.9 s and 3.3 s (booking links). The owner approved, on `feat/ignav-time-limits`:
+**Decided on 2026-12-22, after the measurement.** Five more real calls took 3.1 s (one way), 7.5 s and 7.6 s (round trips), and 2.9 s and 3.3 s (booking links). The owner approved these values, merged as pull request 22:
 
 - Limits: 12 s for a search and 6 s for a link in the adapter, 12.3 s and 6.3 s in `search-service`, 13.5 s in the gateway, 15 s in the browser. A service that stops gives its requests 14 s, and Compose waits 20 s.
 - Targets (NFR1): 95% of the searches under 5 s one way and under 10 s round trip; a stored answer stays at 300 ms.
