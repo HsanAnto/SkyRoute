@@ -12,7 +12,7 @@ servers:
 paths:
   /offers/search:
     post:
-      summary: Search this provider (called by SearchService with a 4 s budget)
+      summary: Search this provider (called by SearchService with a budget of 12.3 s for Ignav)
       operationId: searchOffers
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -37,8 +37,9 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '502':
           description: >-
-            Problem Details, /problems/provider-error. It carries `realCall: true` when the provider
-            answered with success but the answer cannot be used, so the call counts against its allowance.
+            Problem Details, /problems/provider-error. It carries `realCall: true` when a request was sent to
+            the real provider, also when no answer came back in time, so the call counts against its
+            allowance. Without it, no real request left the adapter.
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -46,7 +47,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
   /offers/booking-link:
     post:
-      summary: Look up the booking link of one offer (called by SearchService with a 3.5 s budget)
+      summary: Look up the booking link of one offer (called by SearchService with a budget of 6.3 s for Ignav)
       description: >-
         For providers whose search answers have a `bookingToken` and no link. The token travels in the
         body, so that it stays out of access logs. At most one call to the provider.
@@ -74,7 +75,9 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '410':
-          description: Problem Details, /problems/offer-unavailable, when the provider no longer knows the token
+          description: >-
+            Problem Details, /problems/offer-unavailable, when the provider no longer knows the token. It
+            carries `realCall: true` when the real provider was asked.
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -82,8 +85,9 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '502':
           description: >-
-            Problem Details, /problems/provider-error. It carries `realCall: true` when the provider
-            answered with success but the answer cannot be used, so the call counts against its allowance.
+            Problem Details, /problems/provider-error. It carries `realCall: true` when a request was sent to
+            the real provider, also when no answer came back in time, so the call counts against its
+            allowance. Without it, no real request left the adapter.
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -214,7 +218,7 @@ components:
         detail: { type: string }
         instance: { type: string }
         correlationId: { type: string }
-        realCall: { type: boolean, const: true, description: only in a 502 for a call the provider charged; absent otherwise }
+        realCall: { type: boolean, const: true, description: only in a 502 or 410 after a request was sent to the real provider; absent otherwise }
     ProviderSearchRequest:
       type: object
       required: [origin, destination, departureDate, passengers, cabin]

@@ -5,14 +5,14 @@ package com.skyroute.search.application;
  * provider client must choose one for every call, so a new kind of failure cannot be left unclassified.
  */
 public enum CallResult {
-    /** Successful real call: stays counted. */
-    SUCCESSFUL_REAL,
+    /** The adapter says that it sent a real call, whatever came back: stays counted. */
+    REAL,
     /** The adapter answered from its stand-in: given back. */
     SIMULATED,
-    /** Connection refused, address not found or connect limit reached: given back, nothing was charged. */
+    /** Connection refused, address not found or connect limit reached: given back, nothing was sent. */
     NEVER_SENT,
-    /** Error answer, or no answer before the time limit or the loss of the connection: given back, one failed call. */
+    /** An error answer of an adapter that sent no real call: given back, one failed call. */
     FAILED,
-    /** A success answer that does not say what the call was, or was not read whole: stays counted, it may be real. */
+    /** Nobody can say whether a real call was sent, for example after a timeout: stays counted. */
     UNCERTAIN
 }

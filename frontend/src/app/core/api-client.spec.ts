@@ -121,7 +121,7 @@ describe('ApiClient', () => {
     });
   });
 
-  it('aborts after 10 seconds with an error carrying the ID it sent', () => {
+  it('aborts after 15 seconds with an error carrying the ID it sent', () => {
     vi.useFakeTimers();
     const outcome = call();
     const request = http.expectOne(`${GATEWAY}/api/v1/searches`);
@@ -149,7 +149,7 @@ describe('ApiClient', () => {
     expect(result).toEqual([{ body: [], correlationId: ECHOED_ID }]);
   });
 
-  it('ends a read after 10 seconds too', () => {
+  it('ends a read after 15 seconds too', () => {
     vi.useFakeTimers();
     const errors: ApiError[] = [];
     client.get('/api/v1/airports', { query: 'bog' }).subscribe({ error: (e) => errors.push(e) });
@@ -200,7 +200,7 @@ describe('ApiClient', () => {
   it.each([
     ['an error answer', (r: TestRequest) => r.flush({}, { status: 503, statusText: 'x' })],
     ['a lost network', (r: TestRequest) => r.error(new ProgressEvent('error'), { status: 0 })],
-    ['no answer in 10 s', () => vi.advanceTimersByTime(API_TIMEOUT_MS)],
+    ['no answer in 15 s', () => vi.advanceTimersByTime(API_TIMEOUT_MS)],
   ])('makes one request and never repeats it after %s', (_case, fail) => {
     vi.useFakeTimers();
     const outcome = call();

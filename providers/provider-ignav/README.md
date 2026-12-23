@@ -15,8 +15,10 @@ It serves the internal provider contract C2 and translates it to Ignav's publish
 - An itinerary that cannot be shown correctly is left out and counted by reason, among them those with more than 3 stops
   in one direction. Of an answer with more than 200 offers, the 200 cheapest are kept.
 - Every answer says whether the call was real (`realCall`). When Ignav fails, answers badly or is too slow, the answer is
-  `502 /problems/provider-error`; it has `realCall: true` when Ignav answered with success and may have charged the call.
-- A token that Ignav no longer knows answers `410 /problems/offer-unavailable`. An invalid request answers
+  `502 /problems/provider-error`; it has `realCall: true` when a request was sent to the
+  real Ignav, also when no answer came back in time, because the call may have been charged.
+- A token that Ignav no longer knows answers `410 /problems/offer-unavailable`, also with `realCall: true` after a real
+  call. An invalid request answers
   `400 /problems/validation`.
 - `X-Correlation-Id` is read (or created), echoed, logged as `correlationId` and added to spans as `correlation.id`. It
   is not sent to Ignav, and neither are the trace headers.
@@ -58,8 +60,8 @@ On its own, from this folder (needs an Ignav stand-in on `http://localhost:8099`
 | `IGNAV_API_KEY` | Your Ignav key; used only while real calls are on. Never commit it | empty |
 | `IGNAV_BASE_URL` | Address of the stand-in; ignored while real calls are on | `http://localhost:8099` (`local`) |
 | `IGNAV_INCLUDE_AGENCIES` | `true` also uses fares and links of travel agencies, not only those of airlines | `false` |
-| `IGNAV_SEARCH_TIMEOUT_MS` | Total time for one search at Ignav, connect included | `3700` |
-| `IGNAV_LINK_TIMEOUT_MS` | Total time for one link lookup at Ignav | `3200` |
+| `IGNAV_SEARCH_TIMEOUT_MS` | Total time for one search at Ignav, connect included | `12000` |
+| `IGNAV_LINK_TIMEOUT_MS` | Total time for one link lookup at Ignav | `6000` |
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 
 Connecting gets at most 1 s of each time limit. Keep each limit below the one of `search-service`
@@ -86,7 +88,7 @@ docker compose --profile apps logs --tail 20 provider-ignav
 ## Real calls
 
 Ignav gives 1,000 free requests in total, once. SkyRoute stops at 90% of them, at 30 a day, and after 30 failed calls a
-day (settings of `search-service`).
+day that did not use the allowance (settings of `search-service`).
 
 | Action | Calls to Ignav |
 | --- | --- |
@@ -95,6 +97,8 @@ day (settings of `search-service`).
 | The first press on "Book on..." of an offer | 1 |
 | Another press on the same offer while its search is stored, or many at once | 0 |
 | A press after a failed one, from 5 s later | 1 |
+
+A call counts as soon as it is sent, also when it times out. It is given back only when Ignav was never reached.
 
 ### Turn them on
 
@@ -125,17 +129,23 @@ Set `IGNAV_REAL_API=false` in `.env`, then repeat the commands of steps 3 and 4.
 
 Replace it in `.env` and create the container again as in step 3. If it leaked, revoke it on Ignav's site first.
 
-### First demo with a real key (pending)
+### What real calls showed (2026-12-22)
 
-Ignav's documentation does not say everything the adapter assumes. When there is a key, make these calls through the
-gateway, so that each one is reserved and counted. They cost 4 calls, or 5 when the first offer has no link.
+Ignav's documentation does not say everything the adapter assumes, so it was checked with 9 calls through the gateway.
 
-| Call | What to check |
-| --- | --- |
-| BOG to MAD, one way, 1 adult, USD | Flights and times, time taken, length of the tokens, number of itineraries |
-| The same with 2 adults | Whether the price is the total for all passengers. If it is for one, stop: the mapping must change first |
-| BOG to MAD, round trip, 1 adult, COP | The return flights and the currency |
-| The booking link of one offer | The address and the time taken |
+| Call | Time at Ignav | Checked |
+| --- | --- | --- |
+| BOG to MAD, one way, 1 adult, USD | 3.58 s | 50 offers |
+| The same with 2 adults | 3.63 s | The price is the total for all travelers |
+| BOG to MIA, one way, USD | 3.13 s | 9 offers |
+| BOG to MAD, round trip, COP | 7.64 s | Both directions, in COP |
+| BOG to JFK, round trip, USD | 7.46 s | 33 offers |
+| Two booking links | 2.87 s and 3.30 s | `https` addresses of airlines; they were not opened |
+
+The other two, a round trip and a link, reached the former limits of 3.7 s and 3.2 s, which is why the limits are longer
+now. The targets are 95% of the searches under 5 s one way and under 10 s round trip; Grafana's dashboard "Ignav response
+times" shows how real searches do. It needs more searches than these before its 95% means much. Prometheus reads the times every
+15 s, so wait that long after the last real search before turning real calls off, or its time is lost.
 
 ## Prometheus queries
 
@@ -145,6 +155,8 @@ At http://localhost:9090:
 | --- | --- |
 | Real calls in the last day, by operation and result | `sum by (operation, result) (increase(skyroute_ignav_calls_seconds_count{real="true"}[1d]))` |
 | p95 of the calls to Ignav or its stand-in | `histogram_quantile(0.95, sum by (le, operation) (rate(skyroute_ignav_calls_seconds_bucket[5m])))` |
+| p95 of the real searches of the last 30 days, by trip type | `histogram_quantile(0.95, sum by (le, trip) (increase(skyroute_ignav_calls_seconds_bucket{operation="search",real="true",result=~"success\|empty\|timeout"}[30d])))` |
+| Share of the real round trips within 10 s | `sum(increase(skyroute_ignav_calls_seconds_bucket{operation="search",real="true",trip="round_trip",result=~"success\|empty\|timeout",le="10.0"}[30d])) / sum(increase(skyroute_ignav_calls_seconds_count{operation="search",real="true",trip="round_trip",result=~"success\|empty\|timeout"}[30d]))` |
 | Itineraries left out, by reason | `sum by (reason) (increase(skyroute_ignav_left_out_total[1h]))` |
 
 ## Test

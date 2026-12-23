@@ -12,15 +12,19 @@ import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import javax.net.ssl.SSLHandshakeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -119,7 +123,7 @@ public class IgnavClient implements IgnavPort {
         T read(InputStream body) throws IOException;
     }
 
-    @SuppressWarnings("java:S2221") // every failure must become an answer, so that a charged call is reported
+    @SuppressWarnings("java:S2221") // every failure must become an answer, so that a call that was sent is reported
     private <T> IgnavAnswer<T> call(TimeLimiter limit, String path, Object request, BodyReader<T> reader) {
         AtomicInteger status = new AtomicInteger(); // 0 until a status arrives
         try {
@@ -157,8 +161,8 @@ public class IgnavClient implements IgnavPort {
     }
 
     /**
-     * The answer of a call that did not end well. What matters first is whether a status arrived: after a success
-     * status the call is charged, whatever happened to its content (NFR17.8).
+     * The answer of a call that did not end well. What matters for the allowance is whether the request was sent: only
+     * without a connection is it certain that Ignav received nothing (ADR 0007).
      */
     private <T> IgnavAnswer<T> broken(Exception failure, int status) {
         // Only the kind of failure: its text could repeat a part of the answer.
@@ -169,19 +173,28 @@ public class IgnavClient implements IgnavPort {
         if (status != 0) {
             return IgnavAnswer.error(realCall, status, IgnavCode.UNKNOWN);
         }
-        if (hasCause(failure, HttpConnectTimeoutException.class)) {
-            return IgnavAnswer.unreachable(realCall); // also a kind of timeout, but nothing was sent
+        // First, because a connect timeout is also a kind of timeout.
+        if (hasCause(
+                failure,
+                ConnectException.class,
+                UnknownHostException.class,
+                UnresolvedAddressException.class,
+                HttpConnectTimeoutException.class,
+                SSLHandshakeException.class)) {
+            return IgnavAnswer.unreachable(realCall);
         }
-        if (hasCause(failure, TimeoutException.class) || hasCause(failure, HttpTimeoutException.class)) {
-            return IgnavAnswer.timeout(realCall);
-        }
-        return IgnavAnswer.unreachable(realCall);
+        return hasCause(failure, TimeoutException.class, HttpTimeoutException.class)
+                ? IgnavAnswer.timeout(realCall)
+                : IgnavAnswer.lost(realCall);
     }
 
-    private static boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
+    @SafeVarargs
+    private static boolean hasCause(Throwable failure, Class<? extends Throwable>... types) {
         for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
+            for (Class<? extends Throwable> type : types) {
+                if (type.isInstance(current)) {
+                    return true;
+                }
             }
         }
         return false;

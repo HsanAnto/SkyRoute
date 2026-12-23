@@ -52,12 +52,12 @@ test('offers to try again when nothing listens', async ({ page, api }) => {
   await expect(page.getByRole('alert')).toContainText(NOT_REACHED);
 });
 
-test('says after 2 s that it still waits, and ends after 10 s', async ({ page, api }) => {
+test('says after 2 s that it still waits, and ends after 15 s', async ({ page, api }) => {
   await api.keepWaiting(SEARCHES);
   await page.goto(address('/results'));
 
   await expect(page.getByTestId('still-waiting')).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText(NOT_REACHED, { timeout: 12_000 });
+  await expect(page.getByRole('alert')).toContainText(NOT_REACHED, { timeout: 17_000 });
   expect(api.failing).toHaveLength(1);
 });
 

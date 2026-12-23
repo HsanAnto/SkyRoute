@@ -49,6 +49,10 @@ class WholeServiceTest {
     private static final String ADAPTER_LINK_PATH = "/internal/v1/offers/booking-link";
     private static final Pattern OFFER_ID = Pattern.compile("\"offerId\":\"([^\"]+)\"");
 
+    private static final String[] SHORTER_LIMITS = {
+        "--skyroute.search.ignav.search-timeout=4000ms", "--skyroute.search.ignav.link-timeout=3500ms"
+    };
+
     private static RedisTestClient redis;
 
     private final WireMockServer adapter =
@@ -101,8 +105,29 @@ class WholeServiceTest {
     }
 
     @Test
-    void theLongestPathEndsBeforeTheGatewayGivesUp() {
+    void aSearchThatNeverReachedTheAdapterIsGivenBack() {
         start();
+        adapter.stop();
+
+        assertThat(search(30).statusCode()).isEqualTo(503);
+
+        assertThat(redis.hash("quota:IGNAV")).as("given back").containsEntry("lifetime", "0");
+    }
+
+    @Test
+    void aSearchThatWasSentStaysCountedWhenItTimesOut() {
+        start(SHORTER_LIMITS);
+        adapterAnswers(okAnswer().withFixedDelay(10_000));
+
+        assertThat(search(30).statusCode()).isEqualTo(503);
+
+        assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "1");
+    }
+
+    /** A search takes at most 0.8 s more than the limit of its call. The shorter limit only makes the test shorter. */
+    @Test
+    void theLongestPathEndsBeforeTheGatewayGivesUp() {
+        start(SHORTER_LIMITS);
         proxy.delay(Duration.ofMillis(150));
         adapterAnswers(okAnswer().withFixedDelay(3_900));
 
@@ -116,9 +141,10 @@ class WholeServiceTest {
         assertThat(since(started)).isBetween(Duration.ofMillis(4_300), Duration.ofMillis(4_800));
     }
 
+    /** A press takes at most 1 s more than the limit of its call. */
     @Test
     void theLongestPressEndsBeforeTheGatewayGivesUp() {
-        start();
+        start(SHORTER_LIMITS);
         String offer = pressPath(search(30));
         proxy.delay(Duration.ofMillis(100));
         adapterAnswersLinks(linkFound().withFixedDelay(10_000));
@@ -134,7 +160,7 @@ class WholeServiceTest {
         assertThat(since(started)).as("the press that waited").isLessThan(Duration.ofMillis(4_500));
 
         assertThat(linkCalls()).as("one call for both").isEqualTo(1);
-        assertThat(redis.hash("quota:IGNAV")).as("given back").containsEntry("lifetime", "0");
+        assertThat(redis.hash("quota:IGNAV")).as("it was sent").containsEntry("lifetime", "1");
     }
 
     @Test
@@ -269,15 +295,16 @@ class WholeServiceTest {
         assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "30");
     }
 
-    private void start() {
-        service = SpringApplication.run(
-                SearchServiceApplication.class,
+    private void start(String... settings) {
+        List<String> arguments = new ArrayList<>(List.of(
                 "--spring.profiles.active=test",
                 "--server.port=0",
                 "--management.server.port=0",
                 "--spring.data.redis.host=127.0.0.1",
                 "--spring.data.redis.port=" + proxy.port(),
-                "--skyroute.search.ignav.base-url=" + adapter.baseUrl());
+                "--skyroute.search.ignav.base-url=" + adapter.baseUrl()));
+        arguments.addAll(List.of(settings));
+        service = SpringApplication.run(SearchServiceApplication.class, arguments.toArray(String[]::new));
         if (proxy.isUp()) {
             recovery();
         }

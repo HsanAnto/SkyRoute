@@ -3,15 +3,15 @@ package com.skyroute.ignav.adapters.in.web;
 /** The call to Ignav failed; becomes a {@code 502}. */
 class ProviderErrorException extends RuntimeException {
 
-    private final boolean charged;
+    private final boolean realCall;
 
-    /** @param charged whether the {@code 502} says {@code realCall: true}, so that search-service keeps the call */
-    ProviderErrorException(boolean charged) {
+    /** @param realCall whether the {@code 502} says {@code realCall: true}, so that search-service keeps the call */
+    ProviderErrorException(boolean realCall) {
         super("provider error", null, false, false);
-        this.charged = charged;
+        this.realCall = realCall;
     }
 
-    boolean charged() {
-        return charged;
+    boolean realCall() {
+        return realCall;
     }
 }

@@ -28,12 +28,12 @@ public record LinkLookup(CallResult callResult, PressOutcome outcome, BookingLin
         return new LinkLookup(success(callResult), PressOutcome.NONE, null);
     }
 
-    /** The provider no longer knows the offer. That call was not charged, and it counts as a failed one. */
-    public static LinkLookup gone() {
-        return new LinkLookup(CallResult.FAILED, PressOutcome.GONE, null);
+    /** The provider no longer knows the offer. */
+    public static LinkLookup gone(CallResult callResult) {
+        return new LinkLookup(callResult, PressOutcome.GONE, null);
     }
 
-    /** Every other end. The call may still have been charged, for example when its link is not secure. */
+    /** Every other end. The call may still count, for example when its link is not secure. */
     public static LinkLookup failed(CallResult callResult) {
         return new LinkLookup(callResult, PressOutcome.FAILED, null);
     }

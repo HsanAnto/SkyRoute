@@ -218,18 +218,18 @@ public class IgnavProviderClient implements ProviderSearchPort {
                 HttpConnectTimeoutException.class)) {
             return ProviderAnswer.failure(CallResult.NEVER_SENT, ProviderStatus.ERROR, OutcomeReason.NOT_REACHABLE);
         }
-        CallResult result = mayBeCharged(status) ? CallResult.UNCERTAIN : CallResult.FAILED;
+        CallResult result = refusedByTheAdapter(status) ? CallResult.FAILED : CallResult.UNCERTAIN;
         return hasCause(failure, TimeoutException.class, HttpTimeoutException.class)
                 ? ProviderAnswer.failure(result, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT)
                 : ProviderAnswer.failure(result, ProviderStatus.ERROR, OutcomeReason.CONNECTION_LOST);
     }
 
     /**
-     * After these statuses the provider may have charged the call, and the part that would say so was not read. Then
-     * the call stays counted, the safe side (ADR 0007, NFR17.8).
+     * With these statuses the adapter stopped before it called the provider. After any other end, a missing status
+     * included, it may have sent the call, so the call stays counted, the safe side (ADR 0007).
      */
-    private static boolean mayBeCharged(int status) {
-        return (status >= 200 && status < 300) || status == HttpStatus.BAD_GATEWAY.value();
+    private static boolean refusedByTheAdapter(int status) {
+        return status >= 300 && status < 500 && status != HttpStatus.GONE.value();
     }
 
     @SafeVarargs
@@ -267,7 +267,7 @@ public class IgnavProviderClient implements ProviderSearchPort {
     private LinkLookup readLink(ClientHttpResponse response, InputStream body) throws IOException {
         HttpStatusCode status = response.getStatusCode();
         if (status.isSameCodeAs(HttpStatus.GONE)) {
-            return LinkLookup.gone();
+            return LinkLookup.gone(failedCall(status, body));
         }
         if (!status.is2xxSuccessful()) {
             return LinkLookup.failed(failedCall(status, body));
@@ -289,14 +289,23 @@ public class IgnavProviderClient implements ProviderSearchPort {
                 });
     }
 
-    /** An error answer that says it was a real call was charged, so it stays counted (BR3.7). */
+    /**
+     * A {@code 502} and a {@code 410} say whether a real call was sent. Any other server error comes from a fault of the
+     * adapter, which can also happen after the call.
+     */
     private CallResult failedCall(HttpStatusCode status, InputStream body) throws IOException {
-        return status.isSameCodeAs(HttpStatus.BAD_GATEWAY)
-                        && parse(body.readNBytes(MAX_SMALL_ANSWER_BYTES + 1))
-                                .path("realCall")
-                                .booleanValue(false)
-                ? CallResult.SUCCESSFUL_REAL
-                : CallResult.FAILED;
+        if (refusedByTheAdapter(status.value())) {
+            return CallResult.FAILED;
+        }
+        if (!status.isSameCodeAs(HttpStatus.BAD_GATEWAY) && !status.isSameCodeAs(HttpStatus.GONE)) {
+            return CallResult.UNCERTAIN;
+        }
+        JsonNode problem = parse(body.readNBytes(MAX_SMALL_ANSWER_BYTES + 1));
+        JsonNode realCall = problem.path("realCall");
+        if (!problem.isObject() || !(realCall.isMissingNode() || realCall.isBoolean())) {
+            return CallResult.UNCERTAIN;
+        }
+        return realCall.booleanValue(false) ? CallResult.REAL : CallResult.FAILED;
     }
 
     private static CallResult successfulCall(JsonNode answer) {
@@ -304,7 +313,7 @@ public class IgnavProviderClient implements ProviderSearchPort {
         if (!realCall.isBoolean()) {
             return CallResult.UNCERTAIN;
         }
-        return realCall.booleanValue() ? CallResult.SUCCESSFUL_REAL : CallResult.SIMULATED;
+        return realCall.booleanValue() ? CallResult.REAL : CallResult.SIMULATED;
     }
 
     private static boolean isFromIgnav(JsonNode answer) {

@@ -30,8 +30,8 @@ public class BookingLinkController {
         request.check();
         return switch (findBookingLink.find(new BookingToken(request.bookingToken()), request.slices())) {
             case BookingLinkResult result -> BookingLinkResultDto.from(result);
-            case OfferGone gone -> throw new OfferUnavailableException();
-            case ProviderFailure failure -> throw new ProviderErrorException(failure.charged());
+            case OfferGone gone -> throw new OfferUnavailableException(gone.realCall());
+            case ProviderFailure failure -> throw new ProviderErrorException(failure.realCall());
         };
     }
 }

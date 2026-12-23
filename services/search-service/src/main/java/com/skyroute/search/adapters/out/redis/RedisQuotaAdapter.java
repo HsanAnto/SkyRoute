@@ -77,7 +77,7 @@ public class RedisQuotaAdapter implements QuotaPort {
     public CompletableFuture<Void> settle(Reservation reservation, CallResult result) {
         QuotaPeriods periods = reservation.periods();
         String failedField = switch (result) {
-            case SUCCESSFUL_REAL, UNCERTAIN -> null;
+            case REAL, UNCERTAIN -> null;
             case SIMULATED, NEVER_SENT -> NONE;
             case FAILED -> failed(periods.day());
         };

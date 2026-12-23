@@ -243,7 +243,7 @@ class RedisBookingLinksAdapterTest {
     void fiftyPressesOverTwoInstancesMakeOneCallAndGetTheSameLink() throws Exception {
         for (int round = 0; round < 5; round++) {
             storeOneSearch();
-            SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.SUCCESSFUL_REAL, LINK));
+            SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.REAL, LINK));
 
             List<Object> answers = press(50, provider, 1000);
 
@@ -258,8 +258,8 @@ class RedisBookingLinksAdapterTest {
     void everyWaitingPressGetsTheAnswerOfTheOneThatCalled(PressOutcome outcome, String answer) throws Exception {
         SlowProvider provider = new SlowProvider(
                 switch (outcome) {
-                    case GONE -> LinkLookup.gone();
-                    case NONE -> LinkLookup.none(CallResult.SUCCESSFUL_REAL);
+                    case GONE -> LinkLookup.gone(CallResult.FAILED);
+                    case NONE -> LinkLookup.none(CallResult.REAL);
                     default -> LinkLookup.failed(CallResult.FAILED);
                 });
 
@@ -275,7 +275,7 @@ class RedisBookingLinksAdapterTest {
     @Test
     void atALimitEveryPressIsPausedAndNobodyCalls() throws Exception {
         client.redis.opsForHash().put("quota:IGNAV", "lifetime", "900");
-        SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.SUCCESSFUL_REAL, LINK));
+        SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.REAL, LINK));
 
         assertThat(press(20, provider, 1000)).hasSize(20).allMatch(ProviderPausedException.class::isInstance);
 
@@ -286,7 +286,7 @@ class RedisBookingLinksAdapterTest {
     @Test
     void withOneCallLeftSearchesAndPressesTogetherMakeOneCall() throws Exception {
         client.redis.opsForHash().put("quota:IGNAV", "lifetime", "899");
-        SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.SUCCESSFUL_REAL, LINK));
+        SlowProvider provider = new SlowProvider(LinkLookup.found(CallResult.REAL, LINK));
         RedisQuotaAdapter quota = new RedisQuotaAdapter(otherClient.access);
         AtomicInteger searches = new AtomicInteger();
         CountDownLatch go = new CountDownLatch(1);

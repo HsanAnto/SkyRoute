@@ -66,8 +66,8 @@ public class IgnavConfiguration {
     }
 
     @Bean
-    IgnavTelemetry ignavTelemetry(ObservationRegistry observations, MeterRegistry meters) {
-        return new IgnavTelemetry(observations, meters);
+    IgnavTelemetry ignavTelemetry(CallMode mode, ObservationRegistry observations, MeterRegistry meters) {
+        return new IgnavTelemetry(observations, meters, mode.target().realCall());
     }
 
     @Bean

@@ -7,6 +7,10 @@ spring:
     default: local
   main:
     banner-mode: off
+  lifecycle:
+    # Requests running at shutdown get this long to end, more than the limit for search-service. Compose waits 20 s
+    # before it kills the container.
+    timeout-per-shutdown-phase: 14s
   reactor:
     # Restores the correlation ID from the Reactor context into the logging context (MDC) on every operator.
     context-propagation: auto
@@ -34,7 +38,7 @@ spring:
                 # Only the operations search-service has; each later Unit adds its own paths (NFR9.3).
                 - Path=/api/v1/airports,/api/v1/searches,/api/v1/offers/**
               metadata:
-                # Longer than the longest answer of search-service: a search takes at most 4.8 s (NFR1.10).
+                # Longer than the longest answer of search-service: a search takes at most 13.1 s.
                 response-timeout: ${skyroute.gateway.search-service-timeout-ms}
                 connect-timeout: 1000
           # No route matches /internal/**: C2 endpoints are unreachable through the gateway.
@@ -46,7 +50,7 @@ server:
 skyroute:
   gateway:
     search-service-url: ${SEARCH_SERVICE_URL:}
-    search-service-timeout-ms: ${SEARCH_SERVICE_TIMEOUT_MS:5000}
+    search-service-timeout-ms: ${SEARCH_SERVICE_TIMEOUT_MS:13500}
     cors:
       allowed-origin: ${FRONTEND_ORIGIN:}
       max-age: 10m

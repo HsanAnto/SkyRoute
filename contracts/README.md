@@ -47,7 +47,7 @@ Correlation ID rules:
 | `/problems/provider-paused` | 503 | C1 (search-service) | On `POST /offers/{offerId}/booking-link`, the provider reached one of its usage limits |
 | `/problems/payload-too-large` | 413 | C1 (search-service) | The body of `POST /searches` or `POST /offers/{offerId}/booking-link` is over 16 KB |
 | `/problems/service-unavailable` | 503 | Gateway (C8), C1 (search-service) | The routed service cannot be reached or has no free connection; on `GET /offers/{offerId}` and `POST /offers/{offerId}/booking-link`, the store of search-service does not answer |
-| `/problems/upstream-timeout` | 504 | Gateway (C8) | The routed service did not answer within the route timeout (5 s for search-service) |
+| `/problems/upstream-timeout` | 504 | Gateway (C8) | The routed service did not answer within the route timeout (13.5 s for search-service) |
 | `/problems/offer-unavailable` | 410 | C1 (search-service), C2, C4 | C1: the stored search is gone, does not hold the offer, or was made for other passengers; for a booking link, also when the provider no longer knows the offer. C2, C4: the offer no longer exists at the provider |
 | `/problems/seat-unavailable` | 409 | C2, C4 | A requested seat is taken; `seats[]` names them (FR10.3) |
 | `/problems/invalid-booking-state` | 409 | C4 | The action is not allowed in the current state |
@@ -59,9 +59,9 @@ Correlation ID rules:
 
 | Caller to callee | Timeout | Answer on expiry |
 | --- | --- | --- |
-| provider adapter to its provider | 3.7 s for a search, 3.2 s for a booking link | `502 /problems/provider-error` |
-| search-service to a provider adapter (C2) | 4 s for a search, 3.5 s for a booking link | the provider counts as failed; with no provider left, `503 /problems/no-provider-available` |
-| api-gateway to search-service | 5 s | `504 /problems/upstream-timeout` |
+| provider adapter to its provider | Ignav: 12 s for a search, 6 s for a booking link | `502 /problems/provider-error` |
+| search-service to a provider adapter (C2) | Ignav: 12.3 s for a search, 6.3 s for a booking link | the provider counts as failed; with no provider left, `503 /problems/no-provider-available` |
+| api-gateway to search-service | 13.5 s | `504 /problems/upstream-timeout` |
 | api-gateway to any other service | 4 s | `504 /problems/upstream-timeout` |
 | api-gateway, search-service unreachable or no free connection | 1 s to connect, 500 ms for a free connection | `503 /problems/service-unavailable` |
-| browser to api-gateway | 10 s | the frontend shows its error state |
+| browser to api-gateway | 15 s | the frontend shows its error state |

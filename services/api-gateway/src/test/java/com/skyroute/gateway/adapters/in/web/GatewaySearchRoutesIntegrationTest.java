@@ -112,6 +112,8 @@ class GatewaySearchRoutesIntegrationTest {
     @DynamicPropertySource
     static void searchServiceUrl(DynamicPropertyRegistry registry) {
         registry.add("skyroute.gateway.search-service-url", SEARCH_STUB::baseUrl);
+        // Shorter than the default, so that the tests of the limit are short; GatewayPropertiesTest checks the default.
+        registry.add("skyroute.gateway.search-service-timeout-ms", () -> "5000");
     }
 
     @AfterAll

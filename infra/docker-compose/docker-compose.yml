@@ -157,13 +157,15 @@ services:
       IGNAV_API_KEY: ${IGNAV_API_KEY:-}
       IGNAV_INCLUDE_AGENCIES: ${IGNAV_INCLUDE_AGENCIES:-false}
       # Each time limit is shorter than the one of its caller; scripts/verify.sh checks it.
-      IGNAV_SEARCH_TIMEOUT_MS: ${IGNAV_SEARCH_TIMEOUT_MS:-3700}
-      IGNAV_LINK_TIMEOUT_MS: ${IGNAV_LINK_TIMEOUT_MS:-3200}
+      IGNAV_SEARCH_TIMEOUT_MS: ${IGNAV_SEARCH_TIMEOUT_MS:-12000}
+      IGNAV_LINK_TIMEOUT_MS: ${IGNAV_LINK_TIMEOUT_MS:-6000}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:
       ignav-wiremock:
         condition: service_healthy
     mem_limit: 512m
+    # Longer than the 14 s a service gives its running requests to end.
+    stop_grace_period: 20s
     restart: unless-stopped
     healthcheck:
       <<: *java-healthcheck
@@ -181,8 +183,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       PROVIDER_IGNAV_URL: http://provider-ignav:8091
-      PROVIDER_SEARCH_TIMEOUT_MS: ${PROVIDER_SEARCH_TIMEOUT_MS:-4000}
-      PROVIDER_LINK_TIMEOUT_MS: ${PROVIDER_LINK_TIMEOUT_MS:-3500}
+      PROVIDER_SEARCH_TIMEOUT_MS: ${PROVIDER_SEARCH_TIMEOUT_MS:-12300}
+      PROVIDER_LINK_TIMEOUT_MS: ${PROVIDER_LINK_TIMEOUT_MS:-6300}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       REDIS_HOST: redis
       REDIS_PORT: "6379"
@@ -199,6 +201,7 @@ services:
       provider-ignav:
         condition: service_healthy
     mem_limit: 512m
+    stop_grace_period: 20s
     restart: unless-stopped
     healthcheck:
       <<: *java-healthcheck
@@ -216,7 +219,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       SEARCH_SERVICE_URL: http://search-service:8081
-      SEARCH_SERVICE_TIMEOUT_MS: ${SEARCH_SERVICE_TIMEOUT_MS:-5000}
+      SEARCH_SERVICE_TIMEOUT_MS: ${SEARCH_SERVICE_TIMEOUT_MS:-13500}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:
@@ -226,6 +229,7 @@ services:
       # Host port from GATEWAY_PORT (default 8080); inside the network the gateway listens on 8080.
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
     mem_limit: 512m
+    stop_grace_period: 20s
     restart: unless-stopped
     healthcheck:
       <<: *java-healthcheck
@@ -302,9 +306,12 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=2h
+      # Real searches are rare, so their response times need weeks to add up. The size limit protects the disk.
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=1GB
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     mem_limit: 384m
@@ -351,3 +358,4 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  prometheus-data:

@@ -108,14 +108,14 @@ clear_stored_results() {
 
 # GETs a path of the public API, with the given correlation ID when there is one. Sets STATUS and BODY.
 get() {
-  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 ${2:+-H "X-Correlation-Id: $2"} \
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 15 ${2:+-H "X-Correlation-Id: $2"} \
     "$GATEWAY_URL$1" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
 }
 
 # Asks for the booking link of an offer. Sets STATUS and BODY.
 press() {
-  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 10 -X POST \
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -w '%{http_code}' --max-time 15 -X POST \
     "$GATEWAY_URL/api/v1/offers/$1/booking-link" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
 }
@@ -149,7 +149,7 @@ spans_of_kind() { printf '%s' "$1" | { grep -o -E "\"kind\": *$2\b" || true; } |
 search() {
   local correlation_id="$1" departure
   departure="$(date -u -d "+${2:-30} days" +%F)"
-  STATUS="$(curl -sS -o "$WORK_DIR/body" -D "$WORK_DIR/headers" -w '%{http_code}' --max-time 10 \
+  STATUS="$(curl -sS -o "$WORK_DIR/body" -D "$WORK_DIR/headers" -w '%{http_code}' --max-time 15 \
     -H 'Content-Type: application/json' -H "X-Correlation-Id: $correlation_id" \
     --data "{\"origin\":\"BOG\",\"destination\":\"MAD\",\"departureDate\":\"$departure\",\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
     "$GATEWAY_URL/api/v1/searches" || true)"

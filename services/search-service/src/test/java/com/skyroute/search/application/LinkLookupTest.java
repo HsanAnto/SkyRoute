@@ -27,22 +27,18 @@ class LinkLookupTest {
 
     static Stream<Arguments> lookups() {
         return Stream.of(
-                Arguments.of(
-                        LinkLookup.found(CallResult.SUCCESSFUL_REAL, LINK),
-                        PressOutcome.FOUND,
-                        CallResult.SUCCESSFUL_REAL),
+                Arguments.of(LinkLookup.found(CallResult.REAL, LINK), PressOutcome.FOUND, CallResult.REAL),
                 Arguments.of(LinkLookup.found(CallResult.SIMULATED, LINK), PressOutcome.FOUND, CallResult.SIMULATED),
                 Arguments.of(LinkLookup.found(CallResult.UNCERTAIN, LINK), PressOutcome.FOUND, CallResult.UNCERTAIN),
-                Arguments.of(
-                        LinkLookup.none(CallResult.SUCCESSFUL_REAL), PressOutcome.NONE, CallResult.SUCCESSFUL_REAL),
+                Arguments.of(LinkLookup.none(CallResult.REAL), PressOutcome.NONE, CallResult.REAL),
                 Arguments.of(LinkLookup.none(CallResult.SIMULATED), PressOutcome.NONE, CallResult.SIMULATED),
-                Arguments.of(
-                        LinkLookup.failed(CallResult.SUCCESSFUL_REAL), PressOutcome.FAILED, CallResult.SUCCESSFUL_REAL),
+                Arguments.of(LinkLookup.failed(CallResult.REAL), PressOutcome.FAILED, CallResult.REAL),
                 Arguments.of(LinkLookup.failed(CallResult.SIMULATED), PressOutcome.FAILED, CallResult.SIMULATED),
                 Arguments.of(LinkLookup.failed(CallResult.UNCERTAIN), PressOutcome.FAILED, CallResult.UNCERTAIN),
                 Arguments.of(LinkLookup.failed(CallResult.FAILED), PressOutcome.FAILED, CallResult.FAILED),
                 Arguments.of(LinkLookup.failed(CallResult.NEVER_SENT), PressOutcome.FAILED, CallResult.NEVER_SENT),
-                Arguments.of(LinkLookup.gone(), PressOutcome.GONE, CallResult.FAILED));
+                Arguments.of(LinkLookup.gone(CallResult.REAL), PressOutcome.GONE, CallResult.REAL),
+                Arguments.of(LinkLookup.gone(CallResult.FAILED), PressOutcome.GONE, CallResult.FAILED));
     }
 
     @ParameterizedTest

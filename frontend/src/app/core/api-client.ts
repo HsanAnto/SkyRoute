@@ -5,8 +5,8 @@ import { RUNTIME_CONFIG } from './runtime-config';
 
 export const CORRELATION_HEADER = 'X-Correlation-Id';
 
-/** Browser to gateway budget (total time). The gateway answers within 5 s, so this only fires on a lost network. */
-export const API_TIMEOUT_MS = 10_000;
+/** Browser to gateway budget (total time). The gateway answers within 13.5 s, so this only fires on a lost network. */
+export const API_TIMEOUT_MS = 15_000;
 
 /** Creates the correlation ID of one call: a lowercase UUID v4 (C8). Replaceable in tests. */
 export const CORRELATION_ID_FACTORY = new InjectionToken<() => string>('CORRELATION_ID_FACTORY', {
@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ApiErrorKind = 'problem' | 'network' | 'timeout';
 
-/** Any answer other than 200, a network failure or the 10 s abort; always carries a correlation ID. */
+/** Any answer other than 200, a network failure or the 15 s abort; always carries a correlation ID. */
 export class ApiError extends Error {
   constructor(
     readonly kind: ApiErrorKind,

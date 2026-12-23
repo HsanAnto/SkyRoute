@@ -7,10 +7,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.skyroute.ignav.application.FindBookingLink;
+import com.skyroute.ignav.application.OfferGone;
 import com.skyroute.ignav.application.ProviderFailure;
 import com.skyroute.ignav.application.SearchFares;
 import com.skyroute.ignav.contract.OpenApiContract;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
@@ -19,7 +22,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The two error answers no stand-in can cause: a charged failure of a real call, and an unexpected error. */
+/** The error answers no stand-in can cause: those after a real call, and an unexpected error. */
 class ProblemAdviceTest {
 
     private final SearchFares searchFares = mock(SearchFares.class);
@@ -30,7 +33,7 @@ class ProblemAdviceTest {
             .build();
 
     @Test
-    void aChargedFailureSaysRealCallTrueOnBothOperations() throws Exception {
+    void aFailureAfterARealCallSaysSoOnBothOperations() throws Exception {
         when(searchFares.search(any())).thenReturn(new ProviderFailure(true));
         when(findBookingLink.find(any(), anyInt())).thenReturn(new ProviderFailure(true));
 
@@ -42,6 +45,20 @@ class ProblemAdviceTest {
             assertThat(problem.path("type").asString()).isEqualTo("/problems/provider-error");
             assertThat(problem.path("realCall").booleanValue()).isTrue();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aForgottenOfferSaysWhetherTheRealIgnavWasAsked(boolean realCall) throws Exception {
+        when(findBookingLink.find(any(), anyInt())).thenReturn(new OfferGone(realCall));
+
+        MockHttpServletResponse response = link();
+
+        assertThat(response.getStatus()).isEqualTo(410);
+        assertThat(OpenApiContract.validate("provider-internal.yaml", "Problem", response.getContentAsString()))
+                .isEmpty();
+        assertThat(new JsonMapper().readTree(response.getContentAsString()).has("realCall"))
+                .isEqualTo(realCall);
     }
 
     @Test

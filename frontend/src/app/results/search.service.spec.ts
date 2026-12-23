@@ -139,7 +139,7 @@ describe('SearchService', () => {
     expect(answer(aResult([...bad, good]))).toEqual({ kind: 'offers', offers: [good] });
   });
 
-  it('is not reached when there is no network or no answer in 10 s', () => {
+  it('is not reached when there is no network or no answer in 15 s', () => {
     vi.useFakeTimers();
     start();
     http.expectOne(URL).error(new ProgressEvent('error'), { status: 0 });

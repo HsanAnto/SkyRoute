@@ -1,4 +1,4 @@
-# Prometheus: scrapes the management port of each skeleton service every 15 s. Retention (2 h) is set on the
+# Prometheus: scrapes the management port of each skeleton service every 15 s. Retention (90 days or 1 GB) is set on the
 # command line in docker-compose.yml.
 global:
   scrape_interval: 15s

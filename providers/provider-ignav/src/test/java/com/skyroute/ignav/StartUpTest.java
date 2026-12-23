@@ -75,10 +75,14 @@ class StartUpTest {
         try (ConfigurableApplicationContext service = start("local", "IGNAV_API_KEY=marker-key")) {
             IgnavProperties properties = service.getBean(IgnavProperties.class);
 
-            assertThat(properties.searchTimeout()).isEqualTo(Duration.ofMillis(3_700));
-            assertThat(properties.linkTimeout()).isEqualTo(Duration.ofMillis(3_200));
+            assertThat(properties.searchTimeout()).isEqualTo(Duration.ofSeconds(12));
+            assertThat(properties.linkTimeout()).isEqualTo(Duration.ofSeconds(6));
             assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(1));
             assertThat(properties.includeAgencies()).isFalse();
+            assertThat(service.getEnvironment()
+                            .getProperty("spring.lifecycle.timeout-per-shutdown-phase", Duration.class))
+                    .as("a stop waits for the longest call")
+                    .isGreaterThan(properties.searchTimeout());
             assertThat(properties.toString()).contains("[hidden]").doesNotContain("marker-key");
         }
     }

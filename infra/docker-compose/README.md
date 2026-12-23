@@ -24,7 +24,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |
 | http://localhost:9090 | Prometheus |
-| http://localhost:3000 | Grafana, dashboard "Walking skeleton" (user `admin`) |
+| http://localhost:3000 | Grafana, dashboards "Walking skeleton" and "Ignav response times" (user `admin`) |
 | http://localhost:8180 | Keycloak admin console (user `admin`) |
 | http://localhost:8025 | Mailpit |
 
@@ -91,8 +91,9 @@ LocalStack account read from your shell environment (never a file) and from a re
 | --- | --- |
 | `postgres-data` | The PostgreSQL databases |
 | `redis-data` | The quota counters, the stored search results and their booking links, written every second |
+| `prometheus-data` | 90 days of metrics, at most 1 GB, so that the times of real searches add up |
 
-Both survive a restart, `docker compose down` and a rebuild. `docker compose down -v` deletes them, **and with them the
+All survive a restart, `docker compose down` and a rebuild. `docker compose down -v` deletes them, **and with them the
 quota counters start again from 0**. Ignav's own dashboard is the source of truth for the real allowance used: before
 enabling real calls again, set the counter from it (see "Owner tasks" in `services/search-service/README.md`).
 
@@ -124,12 +125,12 @@ counters, which have none.
 
 | Caller to callee | Search | Booking link | Variable |
 | --- | --- | --- | --- |
-| `provider-ignav` to Ignav or the stand-in | 3.7 s | 3.2 s | `IGNAV_SEARCH_TIMEOUT_MS`, `IGNAV_LINK_TIMEOUT_MS` |
-| `search-service` to `provider-ignav` | 4 s | 3.5 s | `PROVIDER_SEARCH_TIMEOUT_MS`, `PROVIDER_LINK_TIMEOUT_MS` |
-| `api-gateway` to `search-service` | 5 s | 5 s | `SEARCH_SERVICE_TIMEOUT_MS` |
-| Browser to `api-gateway` | 10 s | 10 s | - |
+| `provider-ignav` to Ignav or the stand-in | 12 s | 6 s | `IGNAV_SEARCH_TIMEOUT_MS`, `IGNAV_LINK_TIMEOUT_MS` |
+| `search-service` to `provider-ignav` | 12.3 s | 6.3 s | `PROVIDER_SEARCH_TIMEOUT_MS`, `PROVIDER_LINK_TIMEOUT_MS` |
+| `api-gateway` to `search-service` | 13.5 s | 13.5 s | `SEARCH_SERVICE_TIMEOUT_MS` |
+| Browser to `api-gateway` | 15 s | 15 s | - |
 
-Each inner limit fires first. The variables are in milliseconds and `scripts/verify.sh` checks their order. A
+Each inner limit fires first. A container that stops gives its running requests 14 s to end, and Compose kills it after 20 s. The variables are in milliseconds and `scripts/verify.sh` checks their order. A
 request waits at most 500 ms for one of the 50 connections between the gateway and `search-service`, then gets a `503`;
 each use of Redis is abandoned after 200 ms.
 

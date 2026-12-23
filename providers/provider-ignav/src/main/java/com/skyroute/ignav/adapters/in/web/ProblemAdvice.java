@@ -72,23 +72,22 @@ public class ProblemAdvice {
                 HttpHeaders.EMPTY);
     }
 
-    @ExceptionHandler(OfferUnavailableException.class)
-    ResponseEntity<ProblemDetail> offerUnavailable(HttpServletRequest request) {
-        return answer(
-                problem(
-                        HttpStatus.GONE,
-                        OFFER_UNAVAILABLE,
-                        "Offer unavailable",
-                        "Ignav no longer knows this offer.",
-                        request),
-                HttpHeaders.EMPTY);
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> offerUnavailable(OfferUnavailableException ex, HttpServletRequest request) {
+        ProblemDetail problem = problem(
+                HttpStatus.GONE, OFFER_UNAVAILABLE, "Offer unavailable", "Ignav no longer knows this offer.", request);
+        return answerAfterCall(problem, ex.realCall());
     }
 
     @ExceptionHandler
     ResponseEntity<ProblemDetail> providerError(ProviderErrorException ex, HttpServletRequest request) {
         ProblemDetail problem = problem(
                 HttpStatus.BAD_GATEWAY, PROVIDER_ERROR, "Provider error", "Ignav failed or answered badly.", request);
-        if (ex.charged()) {
+        return answerAfterCall(problem, ex.realCall());
+    }
+
+    private static ResponseEntity<ProblemDetail> answerAfterCall(ProblemDetail problem, boolean realCall) {
+        if (realCall) {
             problem.setProperty("realCall", true);
         }
         return answer(problem, HttpHeaders.EMPTY);

@@ -207,7 +207,7 @@ class SearchFlightsTest {
     @ParameterizedTest
     @EnumSource(
             value = CallResult.class,
-            names = {"SUCCESSFUL_REAL", "SIMULATED", "UNCERTAIN"})
+            names = {"REAL", "SIMULATED", "UNCERTAIN"})
     void aSuccessIsSettledByWhatTheAdapterSaidAboutTheCall(CallResult result) {
         provider.answer = ProviderAnswer.success(result, SIMULATED.offers());
 
@@ -229,11 +229,11 @@ class SearchFlightsTest {
 
     @Test
     void offersWithNoneUsableIsAnErrorThatKeepsARealCall() {
-        provider.answer = ProviderAnswer.success(CallResult.SUCCESSFUL_REAL, List.of(rawOffer("bad", "0", "USD")));
+        provider.answer = ProviderAnswer.success(CallResult.REAL, List.of(rawOffer("bad", "0", "USD")));
 
         assertThatThrownBy(() -> search.search(VALID)).isInstanceOf(NoProviderAvailableException.class);
 
-        assertThat(events).contains("settle SUCCESSFUL_REAL", "outcome ERROR").doesNotContain("store 0");
+        assertThat(events).contains("settle REAL", "outcome ERROR").doesNotContain("store 0");
         assertThat(metrics.report.reason()).isEqualTo(OutcomeReason.NO_USABLE_OFFER);
     }
 

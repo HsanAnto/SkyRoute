@@ -15,9 +15,10 @@ breaker arrive in phase 2.
 - A successful answer is stored in Redis for 30 minutes. An equal search is answered from there, with
   `fromCache: true`. A failed answer is never stored.
 - Before each call the service reserves it in the quota counters, and afterwards it settles the reservation
-  ([ADR 0007](../../docs/adr/0007-provider-quotas-in-search-service.md)). When a limit is reached the provider
+  ([ADR 0007](../../docs/adr/0007-provider-quotas-in-search-service.md)): a real call that was sent stays counted, also
+  after a timeout; one that never reached the provider is given back. When a limit is reached the provider
   shows `SKIPPED_QUOTA`. When Redis cannot be reached no provider is called, because its allowance cannot be checked.
-- A search at the adapter is stopped after 4 s and a link lookup after 3.5 s, connect included. When no provider
+- A search at the adapter is stopped after 12.3 s and a link lookup after 6.3 s, connect included. When no provider
   answers, the answer is `503 /problems/no-provider-available`.
 - A link is looked up when it is asked for, because each lookup uses the same allowance as a search. It is reserved and
   settled in the same counters. At a limit the answer is `503 /problems/provider-paused`.
@@ -65,9 +66,9 @@ On its own, from this folder (needs `provider-ignav` on `http://localhost:8091` 
 | `EXCHANGE_RATES_FILE` | The rate file; the service does not start without a valid one | `../../infra/config/exchange-rates.yaml` |
 | `IGNAV_LIFETIME_TOTAL` | Free Ignav calls in total; Ignav is skipped at 90% of it | `1000` |
 | `IGNAV_DAILY_CAP` | Ignav calls per UTC day | `30` |
-| `IGNAV_FAILED_CALL_CAP` | Failed Ignav calls per UTC day | `30` |
-| `PROVIDER_SEARCH_TIMEOUT_MS` | Total time for one search at the adapter | `4000` |
-| `PROVIDER_LINK_TIMEOUT_MS` | Total time for one link lookup at the adapter | `3500` |
+| `IGNAV_FAILED_CALL_CAP` | Failed calls per UTC day that did not use the allowance | `30` |
+| `PROVIDER_SEARCH_TIMEOUT_MS` | Total time for one search at the adapter | `12300` |
+| `PROVIDER_LINK_TIMEOUT_MS` | Total time for one link lookup at the adapter | `6300` |
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 
 Each time limit must be over 1 s, which connecting may take. A search needs at most 0.8 s more than its limit and a link

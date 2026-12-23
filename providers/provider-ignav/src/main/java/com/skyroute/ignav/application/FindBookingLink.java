@@ -25,21 +25,22 @@ public class FindBookingLink {
     }
 
     private Measured<BookingLinkOutcome> measured(BookingToken token, int slices) {
+        TripType trip = TripType.ofSlices(slices);
         IgnavAnswer<LinkOptions> answer = ignav.bookingLinks(token);
         if (answer.end() != IgnavAnswer.End.CONTENT) {
             CallResult result = answer.failure(Operation.BOOKING_LINK);
             BookingLinkOutcome outcome = switch (result) {
                 case EMPTY -> new BookingLinkResult(answer.realCall(), null);
-                case GONE -> new OfferGone();
-                default -> SearchFares.failed(answer, result);
+                case GONE -> new OfferGone(answer.usesAllowance());
+                default -> new ProviderFailure(answer.usesAllowance());
             };
-            return new Measured<>(outcome, IgnavCall.bookingLink(answer, result, Map.of()));
+            return new Measured<>(outcome, IgnavCall.bookingLink(answer, trip, result, Map.of()));
         }
         LinkOptions options = answer.content();
         LinkChoice choice = LinkChoice.of(options.links(), options.currency(), slices, includeAgencies);
         CallResult result = choice.link() == null ? CallResult.EMPTY : CallResult.SUCCESS;
         return new Measured<>(
                 new BookingLinkResult(answer.realCall(), choice.link()),
-                IgnavCall.bookingLink(answer, result, choice.skipped()));
+                IgnavCall.bookingLink(answer, trip, result, choice.skipped()));
     }
 }

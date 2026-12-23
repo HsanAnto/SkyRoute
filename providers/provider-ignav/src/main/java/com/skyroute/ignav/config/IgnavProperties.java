@@ -27,10 +27,10 @@ public record IgnavProperties(
         String apiKey,
         boolean includeAgencies,
 
-        @NotNull @DurationMin(millis = 1) @DefaultValue("3700ms")
+        @NotNull @DurationMin(millis = 1) @DefaultValue("12s")
         Duration searchTimeout,
 
-        @NotNull @DurationMin(millis = 1) @DefaultValue("3200ms")
+        @NotNull @DurationMin(millis = 1) @DefaultValue("6s")
         Duration linkTimeout,
 
         @NotNull @DurationMin(millis = 1) @DefaultValue("1s")

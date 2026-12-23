@@ -13,7 +13,7 @@ Without `return` it is a one-way search. An address with a mistake opens the for
 marked. Any other address opens the search page.
 
 - Every API call carries a new lowercase `X-Correlation-Id` and the W3C trace context (sent to the gateway origin
-  only); the browser gives up after 10 s.
+  only); the browser gives up after 15 s.
 - Browser spans are exported in batches (at most 512 queued) over OTLP HTTP to the Collector; telemetry failures
   never affect the page. The text typed in an airport field and offer IDs are left out of them.
 - A failed call shows a message and a reference, and is never repeated by itself. The reference is the correlation ID:

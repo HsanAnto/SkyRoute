@@ -105,7 +105,7 @@ describe('BookingLinkService', () => {
     expect(service.stateOf('offer-1')).toEqual({ ...state, ...reference });
   });
 
-  it('closes the tab after 10 s with no answer, or with no network', () => {
+  it('closes the tab after 15 s with no answer, or with no network', () => {
     vi.useFakeTimers();
     const tabs = [fakeTab(), fakeTab()];
     stubWindowOpen(...tabs);
