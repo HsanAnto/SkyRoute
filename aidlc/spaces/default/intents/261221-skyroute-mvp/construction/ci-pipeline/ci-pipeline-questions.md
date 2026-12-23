@@ -1,4 +1,6 @@
-# CI Pipeline Questions - phase 0
+# CI Pipeline Questions - phases 0 and 1
+
+The questions were answered in phase 0 (2026-12-21). Phase 1 raised no new one: the summary below was confirmed again when phase 1 was closed.
 
 Already settled, not asked again:
 - CI tool: GitHub Actions (`docs/08-infrastructure.md`, team.md Deployment).
@@ -32,10 +34,10 @@ X. Other (please specify)
 
 ## Consolidated Summary Confirmation
 
-- SonarCloud keys: organization `hsananto`, project key `HsanAnto_SkyRoute`, set as the repository variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` (Q1, proposed default).
+- SonarCloud keys: organization `hsananto`, project key `HsanAnto_SkyRoute`, set as the repository variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` (Q1). The analysis runs; when a setting is missing, the check fails on a pull request from this repository.
 - A failed SonarCloud quality gate fails the `sonarcloud` check and blocks the pull request; the analysis waits for the gate (Q2).
-- Required checks on `main` after the first pull request: `gateway-result`, `search-result`, `ignav-result`, `frontend-result`, `e2e-result`, `secret-scan`, `sonarcloud` (Q3).
-- Unchanged and already settled: GitHub Actions; squash-merged pull requests into a protected `main`; every test level runs before merge; no artifact repository until phase 5.
+- Required checks on `main`, all seven active in the ruleset: `gateway-result`, `search-result`, `ignav-result`, `frontend-result`, `e2e-result`, `secret-scan`, `sonarcloud` (Q3).
+- Unchanged and already settled: GitHub Actions; squash-merged pull requests into a protected `main`; every test level runs before merge, the browser tests included since phase 1; no artifact repository until phase 5.
 
 Does this all look correct before I generate the artifact?
 

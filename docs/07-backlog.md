@@ -58,6 +58,8 @@ The MVP is phases 0 to 3 (11.5 weeks). Phases run in order: a phase's production
 - [ ] F2-4 De-duplication by itinerary fingerprint and `alsoAvailableAt`.
 - [ ] F2-5 "Cheapest", "Fastest" and "Best" tags (score based on price, duration and stops; "Best" is a trim candidate).
 - [ ] F2-6 Chaos mode in `skyroute-air` and tests for partial results.
+- [ ] F2-10 Quota calls already used: a setting such as `IGNAV_CALLS_ALREADY_USED` (default 0) that `search-service` adds to the lifetime counter, so the count never starts from zero after Redis data is lost and can match Ignav's own figure. On 2026-12-22 Ignav had received 9 real calls and the counter said 7, so the setting would be 2; after a loss of the Redis data it would be Ignav's own figure. The limit check, the 90% cut-off, the metric and the README all use the sum. Follow-up of phase 1.
+- [ ] F2-11 End-to-end search time by trip type (one way, round trip), measured at the gateway and shown on the Grafana dashboard next to Ignav's own time, to verify the 95% targets together with the k6 load test of this phase. Stored answers have their own target (300 ms), so they are shown apart. The gateway does not read the search today, so the design decides how it learns the trip type. Follow-up of phase 1.
 
 **Frontend**
 - [ ] F2-7 Filters (stops, airline, departure time, price) and sorting; secondary filters such as total duration are a trim candidate.

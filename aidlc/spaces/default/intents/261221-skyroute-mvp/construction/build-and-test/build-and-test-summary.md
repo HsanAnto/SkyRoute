@@ -6,7 +6,7 @@ Phase 1 review of 2026-12-22, on `main` at `4745e94`: a single Build and Test pa
 
 Build succeeded: three Spring Boot services, the Angular frontend and four images. Commands and prerequisites: `build-instructions.md`. Results: `test-results.md`.
 
-**Every command passed (1,358 tests), the demo with real prices worked and the three checks by hand passed.** Six SonarCloud issues of severity Blocker were found and fixed (pull request 21). The new time limits for Ignav are on `feat/ignav-time-limits`.
+**Every command passed (1,358 tests), the demo with real prices worked and the three checks by hand passed.** Six SonarCloud issues of severity Blocker were found and fixed (pull request 21). The new time limits for Ignav were merged as pull request 22, with every check green.
 
 ## Test types
 
@@ -159,19 +159,19 @@ U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3
 
 - Build-ready: yes.
 - Test-ready: yes; every command passes.
-- Phase 1 closed: **not yet.** The new time limits must be merged, and the documents listed below updated.
+- Phase 1 closed: yes, with the merge of the pull request that brings this line. `../../verification/phase-check-construction.md` has the check.
 - Deployment-ready: in this intent it means the local demo, which works with real prices.
 
 ## Known limitations
 
-- **Our time limits were too short for the real Ignav.** New ones were approved on 2026-12-22 and are built on `feat/ignav-time-limits`; see `test-results.md`. The tables above show this run, with the former limits.
+- **Our time limits were too short for the real Ignav.** New ones were approved on 2026-12-22 and merged as pull request 22; see `test-results.md`. The tables above show this run, with the former limits.
 - Proven with the real Ignav: a price for several travelers is their total, a round trip in COP, and two booking links. The targets for 95% of the searches are not proven yet: they need more real searches.
 - The corrections made after U4's code review, and the later gateway and redirect changes, were tested but not reviewed again.
 - The gateway still has a heap of 384 MB in a container of 512 MB (277 MB in use now). U3 lowered the heap of the other two services for this reason.
 - The stand-in runs close to its limit, at 341 of 384 MB.
 - HIGH findings with a fix in the base images (Ubuntu, Alpine) do not block; Dependabot proposes the updates.
-- Records to correct: T-1 and T-2 of `cross-unit-traceability.md`.
-- Documents to update when the phase closes: the status in the root README, and `construction/ci-pipeline/`, which still describes phase 0.
+- SkyRoute counts 7 of the 9 real calls Ignav received. The setting that corrects it is F2-10 of `docs/07-backlog.md`.
+- Only Ignav's own time is on the dashboard; the time of the whole search joins it with F2-11.
 
 ## Phase estimate
 

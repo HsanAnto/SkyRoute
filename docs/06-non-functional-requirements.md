@@ -2,7 +2,7 @@
 
 | Area | Requirement | Verification |
 | --- | --- | --- |
-| Performance | Search p95 with the 3 MVP providers, also with one provider failing (4 providers once Duffel joins in phase 4): under 5 s one way, under 10 s round trip, under 300 ms when cached. Ignav alone takes about 3.6 s one way and 7.6 s round trip | Grafana dashboard "Ignav response times" for real searches, and a k6 load test in phase 2, with SkyRoute Air chaos at 100% errors and WireMock answering Ignav in about 3.6 s one way and 7.6 s round trip, and SerpApi in 1,000 to 2,000 ms |
+| Performance | Search p95 with the 3 MVP providers, also with one provider failing (4 providers once Duffel joins in phase 4): under 5 s one way, under 10 s round trip, under 300 ms when cached. Ignav alone takes about 3.6 s one way and 7.6 s round trip | Grafana dashboard "Ignav response times" for real calls (the whole search joins it with F2-11), and a k6 load test in phase 2, with SkyRoute Air chaos at 100% errors and WireMock answering Ignav in about 3.6 s one way and 7.6 s round trip, and SerpApi in 1,000 to 2,000 ms |
 | Performance | Seat hold p95 under 500 ms | k6 load test in phase 3 |
 | Performance | Phase 0 stub search p95 under 1 s on the local stack (informative) | `scripts/measure-search.sh` |
 | Startup | Core containers healthy within 180 s, the `apps` and `observability` profiles within 5 minutes | `scripts/verify.sh` |

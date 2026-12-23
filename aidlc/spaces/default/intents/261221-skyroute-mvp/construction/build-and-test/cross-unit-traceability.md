@@ -1,12 +1,12 @@
 # Cross-Unit Traceability - phase 1 (U1 to U4)
 
-Source: `aidlc engine sensor-traceability --stage build-and-test`, run on 2026-12-22, which reads the `traceability.json` of each Unit. The inputs behind it are each Unit's `code-generation-plan.md`, `unit-test-instructions.md` and `code-summary.md`.
+Source: `aidlc engine sensor-traceability --stage build-and-test`, run on 2026-12-22 and again when phase 1 was closed, which reads the `traceability.json` of each Unit. The inputs behind it are each Unit's `code-generation-plan.md`, `unit-test-instructions.md` and `code-summary.md`.
 
 ## Verdict
 
-**Fail for the whole intent, as expected with 4 of 12 Units built. For the scope of phase 1, everything is built;** the tool also reports three broken references in U1's record (finding T-1), which are about the record and not about the product.
+**Fail for the whole intent, as expected with 4 of 12 Units built. For the scope of phase 1, everything is built** and no reference is broken.
 
-The tool traces 43 of 131 acceptance criteria as built, and lists 147 uncovered IDs in total.
+The tool traces 44 of 131 acceptance criteria as built, and lists 139 uncovered IDs in total. All of them belong to phases 2 and 3.
 
 ## Built in phase 1
 
@@ -22,13 +22,12 @@ The tool traces 43 of 131 acceptance criteria as built, and lists 147 uncovered 
 | NFR1, NFR2, NFR4 | | U2, U3, U4 | `build-and-test-summary.md` |
 | NFR9 to NFR15 | | U1 to U4 | `build-and-test-summary.md` |
 
-Still built from phase 0: FR1.1, FR1.2, FR1.5 and AC1.1.1 to AC1.4.4, apart from the reference of T-1.
+Still built from phase 0: FR1.1, FR1.2, FR1.5, FR1.3, FR1.4, FR1.6, FR16.1, FR16.2 and AC1.1.1 to AC1.4.4.
 
 ## Uncovered
 
 | Range | Reason | Owner |
 | --- | --- | --- |
-| FR1.3, FR1.4, FR1.6, FR16.1, FR16.2, AC1.3.1, NFR16, NFR17 | Only the references of T-1 | U1's record |
 | FR3.5, AC2.7.3 | Handed to U7 by U2: the same limit measured with k6. The local script gives 8 ms | U7, phase 2 |
 | FR6.8 | Its first part is built in U4; the rest belongs to the comparison | U7, U8, phase 2 |
 | FR16.3, AC3.11.1, AC3.11.2 | The metrics exist since U2; the check over every provider is a phase 2 story | U7, phase 2 |
@@ -39,7 +38,7 @@ AC2.7.4 (SkyRoute Air is always asked live) counts as covered in the tool becaus
 
 ## Findings
 
-### T-1. Three references of U1 point to files that phase 1 replaced
+### T-1. Three references of U1 pointed to files that phase 1 replaced: solved
 
 | ID | File in U1's record | Where it lives now |
 | --- | --- | --- |
@@ -47,8 +46,8 @@ AC2.7.4 (SkyRoute Air is always asked live) counts as covered in the tool becaus
 | NFR16.5 | `services/search-service/.../application/SearchUseCase.java` | `SearchFlights.java`; the service keeps only read-only data in memory |
 | NFR17.1 | `infra/docker-compose/wiremock/ignav/mappings/ignav-search.json` | `fares.json` and `booking-links.json` in the same folder |
 
-The behavior is still there and tested. The three paths of U1's `traceability.json` need an update; it was not changed in this run.
+The behavior is still there and tested. The three paths of U1's `traceability.json` were corrected when phase 1 was closed.
 
-### T-2. U2's record does not list its twelve observability targets
+### T-2. U2's record did not list its twelve observability targets: solved
 
-NFR11.1 to NFR11.12 of U2 are missing from its code generation `traceability.json`. They are built and tested (`TelemetryIntegrationTest`, `QuotaGaugesTest` and `RedisClientTest` of `search-service`), and the matrix of this stage covers them. Only the record is incomplete.
+NFR11.1 to NFR11.12 of U2 were missing from its code generation `traceability.json`, and were added when phase 1 was closed. They are built and tested (`TelemetryIntegrationTest`, `QuotaGaugesTest` and `RedisClientTest` of `search-service`), and the matrix of this stage covers them. Only the record was incomplete.
