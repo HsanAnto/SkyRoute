@@ -11,8 +11,9 @@ spring:
     virtual:
       enabled: true
   lifecycle:
-    # Requests running at shutdown get this long to end; Compose waits 10 s before it kills the container (NFR13.4).
-    timeout-per-shutdown-phase: 5s
+    # Requests running at shutdown get this long to end, more than the longest call to Ignav. Compose waits 20 s before
+    # it kills the container (NFR13.4).
+    timeout-per-shutdown-phase: 14s
   mvc:
     problemdetails:
       enabled: true
@@ -32,10 +33,10 @@ skyroute:
     api-key: ${IGNAV_API_KEY:}
     # Whether fares and booking links of travel agencies are used besides those of airlines.
     include-agencies: ${IGNAV_INCLUDE_AGENCIES:false}
-    # Total time for one call to Ignav, connect and reading included; connect alone gets 1 s. search-service waits
-    # 300 ms longer for each of the two.
-    search-timeout: ${IGNAV_SEARCH_TIMEOUT_MS:3700}ms
-    link-timeout: ${IGNAV_LINK_TIMEOUT_MS:3200}ms
+    # Total time for one call to Ignav, connect and reading included; connect alone gets 1 s. A real round trip took
+    # 7.6 s and a real link 3.3 s. search-service waits 300 ms longer for each of the two.
+    search-timeout: ${IGNAV_SEARCH_TIMEOUT_MS:12000}ms
+    link-timeout: ${IGNAV_LINK_TIMEOUT_MS:6000}ms
     connect-timeout: 1s
 
 management:

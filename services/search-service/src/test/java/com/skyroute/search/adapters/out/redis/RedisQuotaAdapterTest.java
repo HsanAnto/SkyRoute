@@ -100,7 +100,7 @@ class RedisQuotaAdapterTest {
 
     @ParameterizedTest
     @CsvSource({
-        "SUCCESSFUL_REAL, 6, 2",
+        "REAL, 6, 2",
         "SIMULATED,       5, 2",
         "NEVER_SENT,      5, 2",
         "FAILED,          5, 3",
@@ -155,7 +155,7 @@ class RedisQuotaAdapterTest {
             QuotaPeriods periods = QuotaPeriods.at(day.plus(Duration.ofDays(i)));
             Reservation reservation =
                     quota.reserve(PROFILE, periods).reservation().orElseThrow();
-            settle(quota, reservation, i % 2 == 0 ? CallResult.FAILED : CallResult.SUCCESSFUL_REAL);
+            settle(quota, reservation, i % 2 == 0 ? CallResult.FAILED : CallResult.REAL);
             quota.reserve(PROFILE, periods);
             settle(quota, reservation, CallResult.FAILED);
 

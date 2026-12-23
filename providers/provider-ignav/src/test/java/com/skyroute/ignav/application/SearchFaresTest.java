@@ -109,18 +109,18 @@ class SearchFaresTest {
         "500, ROUTE_NOT_FOUND,     REFUSED",
         "503, UNKNOWN,             REFUSED"
     })
-    void everyOtherStatusIsAFailureThatWasNotCharged(int status, IgnavCode code, CallResult result) {
+    void everyOtherStatusIsAFailureThatCountsBecauseItWasSent(int status, IgnavCode code, CallResult result) {
         ignav.realCall = true;
         ignav.answersError(status, code);
 
-        assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(false));
+        assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(true));
         assertThat(ignav.call().result()).isEqualTo(result);
         assertThat(ignav.call().status()).isEqualTo(status);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void anUnreadableAnswerIsChargedOnlyInRealMode(boolean realCall) {
+    void anUnreadableAnswerCountsOnlyInRealMode(boolean realCall) {
         ignav.realCall = realCall;
         ignav.failure = IgnavAnswer.unreadable(realCall);
 
@@ -148,17 +148,44 @@ class SearchFaresTest {
     }
 
     @Test
-    void noAnswerInTimeOrNoConnectionIsAFailureThatWasNotCharged() {
+    void aCallThatWasSentCountsAndOneThatNeverLeftDoesNot() {
         ignav.failure = IgnavAnswer.timeout(true);
-        assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(false));
+        assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(true));
+
+        ignav.failure = IgnavAnswer.lost(true);
+        assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(true));
 
         ignav.failure = IgnavAnswer.unreachable(true);
         assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(false));
 
         assertThat(ignav.measured)
                 .extracting(IgnavCall::result)
-                .containsExactly(CallResult.TIMEOUT, CallResult.UNREACHABLE);
-        assertThat(ignav.asked).as("one call for each search").hasSize(2);
+                .containsExactly(CallResult.TIMEOUT, CallResult.CONNECTION_LOST, CallResult.UNREACHABLE);
+        assertThat(ignav.asked).as("one call for each search").hasSize(3);
+    }
+
+    @Test
+    void aFailedCallToTheStandInNeverCounts() {
+        for (IgnavAnswer<?> failure : List.of(
+                IgnavAnswer.timeout(false),
+                IgnavAnswer.lost(false),
+                IgnavAnswer.unreachable(false),
+                IgnavAnswer.error(false, 500, IgnavCode.UNKNOWN))) {
+            ignav.failure = failure;
+            assertThat(search.search(QUERY)).isEqualTo(new ProviderFailure(false));
+        }
+    }
+
+    @Test
+    void theTripTypeIsMeasuredAlsoWhenTheCallFails() {
+        search.search(QUERY);
+        search.search(query(LocalDate.of(2027, 2, 1)));
+        ignav.failure = IgnavAnswer.timeout(true);
+        search.search(query(LocalDate.of(2027, 2, 1)));
+
+        assertThat(ignav.measured)
+                .extracting(IgnavCall::trip)
+                .containsExactly(TripType.ONE_WAY, TripType.ROUND_TRIP, TripType.ROUND_TRIP);
     }
 
     private void assertEmpty() {

@@ -11,7 +11,7 @@ It:
   the server span (`correlation.id`);
 - answers CORS for the frontend origin only (no credentials, `X-Correlation-Id` exposed);
 - turns routing failures into RFC 9457 Problem Details with `X-Correlation-Id` and CORS headers:
-  `504 /problems/upstream-timeout` when `search-service` does not answer within 5 s, and
+  `504 /problems/upstream-timeout` when `search-service` does not answer within 13.5 s, and
   `503 /problems/service-unavailable` when it cannot be reached or no connection to it is free within 500 ms;
 - never writes an offer ID to a span or a problem answer: `/api/v1/offers/{offerId}` is shown instead, also for its
   booking link;
@@ -52,7 +52,7 @@ The default profile is `local`.
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `local`, `test` or `aws` (phase 5) | `local` |
 | `SEARCH_SERVICE_URL` | Base URL of `search-service` | `http://localhost:8081` |
-| `SEARCH_SERVICE_TIMEOUT_MS` | Total time for an answer of `search-service`; over 1000 | `5000` |
+| `SEARCH_SERVICE_TIMEOUT_MS` | Total time for an answer of `search-service`; over 1000 | `13500` |
 | `FRONTEND_ORIGIN` | The only origin allowed by CORS; a wildcard is refused at start | `http://localhost:4200` |
 | `OTLP_TRACES_ENDPOINT` | OTLP HTTP traces endpoint of the Collector | `http://localhost:4318/v1/traces` |
 

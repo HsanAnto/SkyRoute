@@ -184,7 +184,7 @@ class StandInAnswersTest {
     void aTokenOfAnotherModeIsGone() {
         FindBookingLink links = new FindBookingLink(client(false), new NoMeasurements(), false);
 
-        assertThat(links.find(new BookingToken("a-token-of-the-real-ignav"), 1)).isEqualTo(new OfferGone());
+        assertThat(links.find(new BookingToken("a-token-of-the-real-ignav"), 1)).isEqualTo(new OfferGone(false));
     }
 
     // ---- helpers

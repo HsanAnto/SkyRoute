@@ -129,7 +129,7 @@ class IgnavProviderClientTest {
                 Cabin.BUSINESS,
                 Currency.COP);
 
-        assertThat(search(client(ADAPTER.baseUrl()), roundTrip).callResult()).isEqualTo(CallResult.SUCCESSFUL_REAL);
+        assertThat(search(client(ADAPTER.baseUrl()), roundTrip).callResult()).isEqualTo(CallResult.REAL);
 
         ADAPTER.verify(
                 1,
@@ -196,11 +196,11 @@ class IgnavProviderClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {302, 400, 500, 502, 503})
-    void anErrorAnswerIsAFailedCall(int status) {
+    @CsvSource({"302, FAILED", "400, FAILED", "500, UNCERTAIN", "502, UNCERTAIN", "503, UNCERTAIN"})
+    void anErrorAnswerIsGivenBackOnlyWhenTheAdapterDidNotCall(int status, CallResult settled) {
         answers(aResponse().withStatus(status).withBody("internal text"));
 
-        assertFailure(search(), CallResult.FAILED, ProviderStatus.ERROR, OutcomeReason.ERROR_ANSWER);
+        assertFailure(search(), settled, ProviderStatus.ERROR, OutcomeReason.ERROR_ANSWER);
     }
 
     @ParameterizedTest
@@ -302,20 +302,20 @@ class IgnavProviderClientTest {
     }
 
     @Test
-    void anAdapterThatNeverAnswersIsATimeout() {
+    void anAdapterThatNeverAnswersIsATimeoutThatStaysCounted() {
         answers(ok("{}").withFixedDelay(5_000));
 
-        assertFailure(search(), CallResult.FAILED, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT);
+        assertFailure(search(), CallResult.UNCERTAIN, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT);
     }
 
     @ParameterizedTest
     @EnumSource(
             value = Fault.class,
             names = {"EMPTY_RESPONSE", "CONNECTION_RESET_BY_PEER", "RANDOM_DATA_THEN_CLOSE"})
-    void aConnectionLostAfterSendingIsAFailedCall(Fault fault) {
+    void aConnectionLostAfterSendingStaysCounted(Fault fault) {
         answers(aResponse().withFault(fault));
 
-        assertFailure(search(), CallResult.FAILED, ProviderStatus.ERROR, OutcomeReason.CONNECTION_LOST);
+        assertFailure(search(), CallResult.UNCERTAIN, ProviderStatus.ERROR, OutcomeReason.CONNECTION_LOST);
     }
 
     @Test
@@ -375,7 +375,7 @@ class IgnavProviderClientTest {
 
         LinkLookup found = link();
 
-        assertThat(found).isEqualTo(LinkLookup.found(CallResult.SUCCESSFUL_REAL, new BookingLink(LINK)));
+        assertThat(found).isEqualTo(LinkLookup.found(CallResult.REAL, new BookingLink(LINK)));
         ADAPTER.verify(
                 1,
                 postRequestedFor(urlEqualTo(IgnavProviderClient.LINK_PATH))
@@ -390,7 +390,7 @@ class IgnavProviderClientTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true, SUCCESSFUL_REAL", "false, SIMULATED", "null, UNCERTAIN", "\"false\", UNCERTAIN"})
+    @CsvSource({"true, REAL", "false, SIMULATED", "null, UNCERTAIN", "\"false\", UNCERTAIN"})
     void aLinkAndNoLinkAreSettledByWhatTheAdapterSaysAboutTheCall(String realCall, CallResult settled) {
         linkAnswers(ok(linkAnswer(realCall, LINK)));
         assertThat(link()).isEqualTo(LinkLookup.found(settled, new BookingLink(LINK)));
@@ -414,7 +414,7 @@ class IgnavProviderClientTest {
     void anUnsafeLinkIsNeverGiven(String unsafe) {
         linkAnswers(ok(linkAnswer("true", unsafe)));
 
-        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.SUCCESSFUL_REAL));
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.REAL));
     }
 
     @Test
@@ -424,7 +424,7 @@ class IgnavProviderClientTest {
         assertThat(link().link().value()).hasSize(2048);
 
         linkAnswers(ok(linkAnswer("true", longest + "x")));
-        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.SUCCESSFUL_REAL));
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.REAL));
     }
 
     @ParameterizedTest
@@ -453,10 +453,23 @@ class IgnavProviderClientTest {
     }
 
     @Test
-    void anOfferTheProviderForgotIsGoneAndCountsAsAFailedCall() {
-        linkAnswers(aResponse().withStatus(410));
+    void aForgottenOfferWhoseAnswerDoesNotEndInTimeStaysCounted() {
+        linkAnswers(aResponse()
+                .withStatus(410)
+                .withBody("{\"type\":\"/problems/offer-unavailable\"}")
+                .withChunkedDribbleDelay(40, 8_000));
 
-        assertThat(link()).isEqualTo(LinkLookup.gone());
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"{\"realCall\":true} | REAL", "{} | FAILED", "not json | UNCERTAIN", " | UNCERTAIN"})
+    void anOfferTheProviderForgotIsGoneAndSettledByWhatTheAdapterSays(String body, CallResult settled) {
+        linkAnswers(aResponse().withStatus(410).withBody(body));
+
+        assertThat(link()).isEqualTo(LinkLookup.gone(settled));
     }
 
     @ParameterizedTest
@@ -465,12 +478,13 @@ class IgnavProviderClientTest {
             value = {
                 "302 |                      | FAILED",
                 "400 | {\"realCall\":true}  | FAILED",
-                "500 | {\"realCall\":true}  | FAILED",
-                "502 |                      | FAILED",
+                "500 | {\"realCall\":true}  | UNCERTAIN",
+                "502 |                      | UNCERTAIN",
+                "502 | {}                   | FAILED",
                 "502 | {\"realCall\":false} | FAILED",
-                "502 | {\"realCall\":\"true\"} | FAILED",
-                "502 | not json             | FAILED",
-                "502 | {\"realCall\":true}  | SUCCESSFUL_REAL"
+                "502 | {\"realCall\":\"true\"} | UNCERTAIN",
+                "502 | not json             | UNCERTAIN",
+                "502 | {\"realCall\":true}  | REAL"
             })
     void anErrorAnswerIsGivenBackUnlessItSaysThatTheCallWasReal(int status, String body, CallResult settled) {
         ResponseDefinitionBuilder error = aResponse().withStatus(status).withBody(body);
@@ -487,7 +501,7 @@ class IgnavProviderClientTest {
         linkAnswers(ok(linkAnswer("true", LINK)).withFixedDelay(5_000));
 
         long started = System.nanoTime();
-        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.FAILED));
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
 
         assertThat(Duration.ofNanos(System.nanoTime() - started))
                 .isBetween(LIMITS.link().minusMillis(100), LIMITS.link().plusMillis(250));
@@ -497,10 +511,10 @@ class IgnavProviderClientTest {
     @EnumSource(
             value = Fault.class,
             names = {"EMPTY_RESPONSE", "CONNECTION_RESET_BY_PEER", "RANDOM_DATA_THEN_CLOSE"})
-    void aConnectionLostDuringALookupIsAFailedCall(Fault fault) {
+    void aConnectionLostDuringALookupStaysCounted(Fault fault) {
         linkAnswers(aResponse().withFault(fault));
 
-        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.FAILED));
+        assertThat(link()).isEqualTo(LinkLookup.failed(CallResult.UNCERTAIN));
     }
 
     @Test

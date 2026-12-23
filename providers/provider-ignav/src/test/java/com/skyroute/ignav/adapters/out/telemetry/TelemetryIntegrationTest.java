@@ -48,8 +48,8 @@ class TelemetryIntegrationTest extends ServiceTest {
 
         assertThat(metrics)
                 .contains(
-                        "skyroute_ignav_calls_seconds_count{operation=\"search\",real=\"false\",result=\"success\"}",
-                        "skyroute_ignav_calls_seconds_count{operation=\"booking_link\",real=\"false\",result=\"owner_needed\"}",
+                        "skyroute_ignav_calls_seconds_count{operation=\"search\",real=\"false\",result=\"success\",trip=\"one_way\"}",
+                        "skyroute_ignav_calls_seconds_count{operation=\"booking_link\",real=\"false\",result=\"owner_needed\",trip=\"one_way\"}",
                         "skyroute_ignav_left_out_total{reason=\"price\"}")
                 .containsPattern("skyroute_ignav_calls_seconds_bucket\\{operation=\"search\".*le=\"[0-9.]+\"}");
         assertThat(metrics).as("no second timer for the span").doesNotContain("\nignav_call");
@@ -72,13 +72,14 @@ class TelemetryIntegrationTest extends ServiceTest {
         assertThat(calls)
                 .extracting(
                         span -> tag(span, "operation"),
+                        span -> tag(span, "trip"),
                         span -> tag(span, "real"),
                         span -> tag(span, "result"),
                         span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
                 .containsExactly(
-                        Tuple.tuple("search", "false", "success", false),
-                        Tuple.tuple("booking_link", "false", "refused", true),
-                        Tuple.tuple("booking_link", "false", "gone", false));
+                        Tuple.tuple("search", "one_way", "false", "success", false),
+                        Tuple.tuple("booking_link", "one_way", "false", "refused", true),
+                        Tuple.tuple("booking_link", "one_way", "false", "gone", false));
         assertThat(spans)
                 .hasSize(6)
                 .allSatisfy(span -> assertThat(tag(span, "correlation.id")).isEqualTo(CORRELATION_ID));
@@ -123,6 +124,7 @@ class TelemetryIntegrationTest extends ServiceTest {
                         .contains(
                                 "\"" + level + "\"",
                                 "\"operation\":\"BOOKING_LINK\"",
+                                "\"trip\":\"ONE_WAY\"",
                                 "\"real\":false",
                                 "\"result\":\"" + result + "\"",
                                 "\"latencyMs\":",

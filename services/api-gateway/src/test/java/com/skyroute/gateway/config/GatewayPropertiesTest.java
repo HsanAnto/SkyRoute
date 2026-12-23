@@ -2,10 +2,12 @@ package com.skyroute.gateway.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
@@ -26,12 +28,20 @@ class GatewayPropertiesTest {
                     "spring.profiles.active=none");
 
     @Test
-    void theRouteLimitIsFiveSecondsUnlessItIsSet() {
+    void theRouteLimitIsLongerThanTheLongestSearchUnlessItIsSet() {
         gateway.run(context ->
-                assertThat(context.getEnvironment().getProperty(routeLimit())).isEqualTo("5000"));
+                assertThat(context.getEnvironment().getProperty(routeLimit())).isEqualTo("13500"));
         gateway.withPropertyValues("SEARCH_SERVICE_TIMEOUT_MS=6000")
                 .run(context -> assertThat(context.getEnvironment().getProperty(routeLimit()))
                         .isEqualTo("6000"));
+    }
+
+    @Test
+    void aStopWaitsForTheLongestAnswerOfTheRoute() {
+        gateway.run(context -> assertThat(DurationStyle.detectAndParse(
+                        context.getEnvironment().getRequiredProperty("spring.lifecycle.timeout-per-shutdown-phase")))
+                .isGreaterThan(Duration.ofMillis(
+                        Long.parseLong(context.getEnvironment().getRequiredProperty(routeLimit())))));
     }
 
     @ParameterizedTest

@@ -25,12 +25,14 @@ import com.skyroute.ignav.domain.IgnavTarget;
 import com.skyroute.ignav.domain.Itinerary;
 import com.skyroute.ignav.domain.LinkCandidate;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -357,7 +359,7 @@ class IgnavClientTest {
     }
 
     @Test
-    void aBodyThatIsNotCompleteWithinTheLimitIsUnreadableBecauseItWasCharged() {
+    void aBodyThatIsNotCompleteWithinTheLimitIsUnreadable() {
         answers(okJson(IgnavJson.fares(IgnavJson.itinerary("t1", "1"))).withChunkedDribbleDelay(20, 4_000));
         IgnavClient client = client(realTarget(), false, Duration.ofMillis(600), Duration.ofMillis(600));
 
@@ -397,20 +399,45 @@ class IgnavClientTest {
     @EnumSource(
             value = Fault.class,
             names = {"EMPTY_RESPONSE", "CONNECTION_RESET_BY_PEER"})
-    void aConnectionLostBeforeTheStatusIsUnreachableAndTheCallIsNotRepeated(Fault fault) {
+    void aConnectionLostBeforeTheStatusWasSentAndIsNotRepeated(Fault fault) {
         IgnavClient client = real();
         answers(okJson(IgnavJson.fares()));
         client.search(QUERY, Function.identity());
         IGNAV.resetAll();
         answers(aResponse().withFault(fault));
 
-        assertThat(client.search(QUERY, Function.identity())).isEqualTo(IgnavAnswer.unreachable(true));
+        assertThat(client.search(QUERY, Function.identity())).isEqualTo(IgnavAnswer.lost(true));
 
         onlyRequest();
     }
 
+    /** A connect timeout is a kind of timeout too, but Ignav received nothing. */
     @Test
-    void aConnectionLostInsideTheBodyIsUnreadableBecauseItWasCharged() throws Exception {
+    void aConnectTimeoutIsUnreachableAndNotATimeout() throws IOException {
+        // A server whose queue of waiting connections is full answers no new connection.
+        try (ServerSocket full = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            List<Socket> waiting = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                Socket socket = new Socket();
+                waiting.add(socket);
+                try {
+                    socket.connect(full.getLocalSocketAddress(), 200);
+                } catch (IOException e) {
+                    break;
+                }
+            }
+            IgnavTarget target = new IgnavTarget(address(full), ApiKey.of(KEY), true);
+
+            assertThat(client(target, false, LONG, LONG).search(QUERY, Function.identity()))
+                    .isEqualTo(IgnavAnswer.unreachable(true));
+            for (Socket socket : waiting) {
+                socket.close();
+            }
+        }
+    }
+
+    @Test
+    void aConnectionLostInsideTheBodyIsUnreadable() throws Exception {
         String body = IgnavJson.fares(IgnavJson.itinerary("t1", "1"));
 
         try (ServerSocket server = halfAnswer(body, 100, socket -> Thread.sleep(200))) {

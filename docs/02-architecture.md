@@ -116,16 +116,16 @@ Local supporting infrastructure: PostgreSQL 5432, Redis 6379, Keycloak 8180, Mai
 
 ### Timeouts and resilience rules
 
-Every timeout is a total time, connection included, and each inner limit fires before the outer one.
+Every timeout is a total time, connection included, and each inner limit fires before the outer one. The limits for Ignav come from real calls (2026-12-22): 3.1 to 3.6 s for one way, 7.5 to 7.6 s for a round trip, and up to 3.3 s for a booking link. A service that stops gives its running requests 14 s to end, and Compose waits 20 s before it kills the container.
 
 | Call | Timeout | Retries | Circuit breaker |
 | --- | --- | --- | --- |
-| browser to gateway | 10 s | 0 | No |
-| gateway to `search-service` | 5 s | 0 | No |
+| browser to gateway | 15 s | 0 | No |
+| gateway to `search-service` | 13.5 s | 0 | No |
 | gateway to each other service | 4 s | 0 | No |
-| search (whole fan-out) | 4.8 s for the answer; 4.5 s for a booking link | - | - |
-| search to each provider | 4 s for a search, 3.5 s for a booking link | 1 for a search, inside its budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
-| adapter to its external provider (or WireMock) | 3.7 s for a search, 3.2 s for a booking link | 0 | No |
+| search (whole fan-out) | 13.1 s for the answer; 7.3 s for a booking link | - | - |
+| search to each provider | Ignav: 12.3 s for a search, 6.3 s for a booking link. The other providers: 4 s planned, set with them in phase 2 | 1 for a search, inside its budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
+| adapter to its external provider (or WireMock) | Ignav: 12 s for a search, 6 s for a booking link | 0 | No |
 | booking to skyroute-air | 2 s | 0 (operations use the booking ID as idempotency key), except ticketing: up to 2 retries after 1 s and 2 s, within the 30 s payment grace | Yes |
 | booking to payment | 3 s | 1, with the same idempotency key | Yes |
 

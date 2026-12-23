@@ -6,7 +6,7 @@ Phase 1 review of 2026-12-22, on `main` at `4745e94`: a single Build and Test pa
 
 Build succeeded: three Spring Boot services, the Angular frontend and four images. Commands and prerequisites: `build-instructions.md`. Results: `test-results.md`.
 
-**Every command passed (1,358 tests), the demo with real prices worked and the three checks by hand passed. The review stays open** for six SonarCloud issues of severity Blocker, fixed on `fix/sonar-blocker-issues` and not merged yet, and for a decision about the time limits for Ignav.
+**Every command passed (1,358 tests), the demo with real prices worked and the three checks by hand passed.** Six SonarCloud issues of severity Blocker were found and fixed (pull request 21). The new time limits for Ignav are on `feat/ignav-time-limits`.
 
 ## Test types
 
@@ -49,7 +49,7 @@ Checked again because later Units changed its files.
 | U1 NFR11.1 to NFR11.3 | observability-requirements.md | Correlation ID rules; invalid trace header; losing the Collector fails nothing | Tested | CorrelationIdTest; GatewayRoutingIntegrationTest; telemetry.service.spec.ts (jsdom) | build-and-test | Met |
 | U1 NFR11.4 to NFR11.10 | same | One trace end to end, JSON logs, health and metrics | One trace after 5 s; health and metrics in use | verify.sh; MetricsExportTest | build-and-test | Met |
 | U1 NFR12.1 | reliability-requirements.md | 70% and 80% of each service | 95.7% to 97.1%, and 95.2% to 99.0% | Coverage | build-and-test | Met |
-| U1 NFR12.2 | same | No blocking static-analysis issue | The gate passes, with 6 issues of severity Blocker | SonarCloud; F-1 | build-and-test | Not Met |
+| U1 NFR12.2 | same | No blocking static-analysis issue | The gate passes, with 6 issues of severity Blocker | SonarCloud; F-1 | build-and-test | Met after the fix (pull request 21) |
 | U1 NFR13.1, NFR13.2 | performance-requirements.md | Core in 180 s, the rest in 5 min | Inside both budgets from an empty machine | `e2e.yml` of pull request 20 | build-and-test | Met |
 | U1 NFR13.3 to NFR13.5 | reliability-requirements.md | Health in order; the unhealthy one is named; adapter down gives 503 | All pass | verify.sh; naming was seen in phase 0 | build-and-test | Met |
 | U1 NFR13.6 to NFR13.8 | same | Gateway answers 503 when the service is away; the browser stops at 10 s; missing settings stop the start | Tested | GatewayUnreachableIntegrationTest; failures.spec.ts (Chromium, Firefox); StartUpTest | build-and-test | Met |
@@ -78,7 +78,7 @@ U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3
 | U2 NFR11.1 to NFR11.6 | observability-requirements.md | One trace, outcome in the span, one log line for each outcome | Tested; also seen in the real search | TelemetryIntegrationTest; RedisClientTest; verify.sh | build-and-test | Met |
 | U2 NFR11.7 to NFR11.12 | same | Six metrics with fixed labels | Tested | TelemetryIntegrationTest | build-and-test | Met |
 | U2 NFR12.1 | reliability-requirements.md | 70% and 80% | 96.9% and 97.2% | Coverage | build-and-test | Met |
-| U2 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 3 Blocker issues in this service | SonarCloud; F-1 | build-and-test | Not Met |
+| U2 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 3 Blocker issues in this service | SonarCloud; F-1 | build-and-test | Met after the fix (pull request 21) |
 | U2 NFR12.3, NFR12.4 | same | Critical rules test-first; contracts checked | Recorded in the plan; tested | `code-summary.md`; OpenApiContractTest | build-and-test | Met |
 | U2 NFR13.1 to NFR13.4 | same | Starts healthy; bad settings stop it; health stays up; clean stop | Tested | verify.sh; StartUpTest; WholeServiceTest | build-and-test | Met |
 | U2 NFR15.1, NFR15.2 | security-requirements.md | No links, IDs or request text in logs, traces and labels | Tested | TelemetryIntegrationTest | build-and-test | Met |
@@ -112,7 +112,7 @@ U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3
 | U3 NFR11.1 to NFR11.8 | observability-requirements.md | One trace, call marked real or not, one log line for each call and press | Tested; the real call was marked `real: true` | TelemetryIntegrationTest of both services; StartUpTest; demo trace | build-and-test | Met |
 | U3 NFR11.9 to NFR11.12 | same | Four metrics | Tested | TelemetryIntegrationTest of both services | build-and-test | Met |
 | U3 NFR12.1 | reliability-requirements.md | 70% and 80% | 97.1% and 99.0% | Coverage | build-and-test | Met |
-| U3 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 1 Blocker issue in the adapter | SonarCloud; F-1 | build-and-test | Not Met |
+| U3 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 1 Blocker issue in the adapter | SonarCloud; F-1 | build-and-test | Met after the fix (pull request 21) |
 | U3 NFR12.3, NFR12.4 | same | Critical rules test-first; contracts checked | Recorded in the plan; tested | `code-summary.md`; StandInAnswersTest; OpenApiContractTest | build-and-test | Met |
 | U3 NFR13.1 to NFR13.4 | same | Starts without a key; clear refusal; health; clean stop | Tested | verify.sh; StartUpTest; WholeServiceTest | build-and-test | Met |
 | U3 NFR13.5, NFR13.6 | same | README steps run once; old entries ignored | Steps used in the demo; tested | Adapter README; RedisStoredResultsAdapterTest | build-and-test | Met |
@@ -143,7 +143,7 @@ U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3
 | U4 NFR11.1 to NFR11.3 | performance-requirements.md | Correlation ID on every call; reference under errors; works without the Collector | Tested | api-client.spec.ts, booking-action.spec.ts, telemetry.service.spec.ts (jsdom, as the target asks); verify.sh | build-and-test | Met |
 | U4 NFR12.1 | same | Works in Chromium and Firefox | 54 of 54 | Browser tests | build-and-test | Met |
 | U4 NFR12.2 | same | 70% of the lines, 80% of the rules | 97.2%; limits pass | Coverage | build-and-test | Met |
-| U4 NFR12.3 | same | No blocking SonarCloud issue; lint and formatting clean | Lint and formatting clean; 2 Blocker issues in tests | SonarCloud; F-1 | build-and-test | Not Met |
+| U4 NFR12.3 | same | No blocking SonarCloud issue; lint and formatting clean | Lint and formatting clean; 2 Blocker issues in tests | SonarCloud; F-1 | build-and-test | Met after the fix (pull request 21) |
 | U4 NFR12.4 | same | `e2e.yml` inside 20 minutes | 5 minutes | Pull request 20 | build-and-test | Met |
 | U4 NFR13.1, NFR13.2 | same | Starts with the stack; never a blank page | Pass | verify.sh; failures.spec.ts (Chromium, Firefox) | build-and-test | Met |
 | U4 NFR14.1 | same | No serious axe violation | None on 5 pages, light and dark | accessibility.spec.ts (Chromium) | build-and-test | Met |
@@ -159,19 +159,19 @@ U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3
 
 - Build-ready: yes.
 - Test-ready: yes; every command passes.
-- Phase 1 closed: **not yet.** Four rows are Not Met for one reason (F-1 in `test-results.md`), until its fix is merged.
+- Phase 1 closed: **not yet.** The new time limits must be merged, and the documents listed below updated.
 - Deployment-ready: in this intent it means the local demo, which works with real prices.
 
 ## Known limitations
 
-- **Our time limits are too short for the real Ignav:** of four real calls, two were cut and two ended with about 0.1 s to spare. Options and their impact are in `test-results.md`.
-- A round trip in COP and a booking link are not proven with the real Ignav: both were cut. It is proven that a price for several travelers is their total.
+- **Our time limits were too short for the real Ignav.** New ones were approved on 2026-12-22 and are built on `feat/ignav-time-limits`; see `test-results.md`. The tables above show this run, with the former limits.
+- Proven with the real Ignav: a price for several travelers is their total, a round trip in COP, and two booking links. The targets for 95% of the searches are not proven yet: they need more real searches.
 - The corrections made after U4's code review, and the later gateway and redirect changes, were tested but not reviewed again.
 - The gateway still has a heap of 384 MB in a container of 512 MB (277 MB in use now). U3 lowered the heap of the other two services for this reason.
 - The stand-in runs close to its limit, at 341 of 384 MB.
 - HIGH findings with a fix in the base images (Ubuntu, Alpine) do not block; Dependabot proposes the updates.
 - Records to correct: T-1 and T-2 of `cross-unit-traceability.md`.
-- Documents to update when the phase closes: the status in the root README, the pending demo in `providers/provider-ignav/README.md`, and `construction/ci-pipeline/`, which still describes phase 0.
+- Documents to update when the phase closes: the status in the root README, and `construction/ci-pipeline/`, which still describes phase 0.
 
 ## Phase estimate
 

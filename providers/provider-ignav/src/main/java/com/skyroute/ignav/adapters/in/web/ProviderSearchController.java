@@ -28,7 +28,7 @@ public class ProviderSearchController {
     public ProviderSearchResultDto search(@Valid @RequestBody ProviderSearchRequestDto request) {
         return switch (searchFares.search(request.toQuery())) {
             case ProviderSearchResult result -> ProviderSearchResultDto.from(result);
-            case ProviderFailure failure -> throw new ProviderErrorException(failure.charged());
+            case ProviderFailure failure -> throw new ProviderErrorException(failure.realCall());
         };
     }
 }

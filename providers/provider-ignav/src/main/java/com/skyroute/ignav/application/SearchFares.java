@@ -28,18 +28,19 @@ public class SearchFares {
 
     private Measured<SearchOutcome> measured(ProviderSearchQuery query) {
         boolean roundTrip = query.returnDate() != null;
+        TripType trip = roundTrip ? TripType.ROUND_TRIP : TripType.ONE_WAY;
         IgnavAnswer<List<Mapped>> answer = ignav.search(query, itinerary -> ItineraryMapper.map(itinerary, roundTrip));
         if (answer.end() != IgnavAnswer.End.CONTENT) {
             CallResult result = answer.failure(Operation.SEARCH);
             SearchOutcome outcome = result == CallResult.EMPTY
                     ? new ProviderSearchResult(answer.realCall(), List.of())
-                    : failed(answer, result);
-            return new Measured<>(outcome, IgnavCall.search(answer, result, 0, Map.of()));
+                    : new ProviderFailure(answer.usesAllowance());
+            return new Measured<>(outcome, IgnavCall.search(answer, trip, result, 0, Map.of()));
         }
-        return offers(answer);
+        return offers(answer, trip);
     }
 
-    private static Measured<SearchOutcome> offers(IgnavAnswer<List<Mapped>> answer) {
+    private static Measured<SearchOutcome> offers(IgnavAnswer<List<Mapped>> answer, TripType trip) {
         List<Mapped> itineraries = answer.content();
         List<ProviderOffer> usable =
                 itineraries.stream().map(Mapped::offer).filter(Objects::nonNull).toList();
@@ -55,10 +56,11 @@ public class SearchFares {
             result = CallResult.SUCCESS;
         }
         SearchOutcome outcome = result == CallResult.UNREADABLE
-                ? failed(answer, result)
+                ? new ProviderFailure(answer.usesAllowance())
                 : new ProviderSearchResult(answer.realCall(), selection.offers());
         return new Measured<>(
-                outcome, IgnavCall.search(answer, result, selection.offers().size(), leftOut));
+                outcome,
+                IgnavCall.search(answer, trip, result, selection.offers().size(), leftOut));
     }
 
     private static Map<LeftOutReason, Integer> leftOut(List<Mapped> itineraries, OfferSelection selection) {
@@ -74,9 +76,5 @@ public class SearchFares {
             leftOut.put(LeftOutReason.OVER_LIMIT, selection.overLimit());
         }
         return leftOut;
-    }
-
-    static ProviderFailure failed(IgnavAnswer<?> answer, CallResult result) {
-        return new ProviderFailure(answer.realCall() && result == CallResult.UNREADABLE);
     }
 }

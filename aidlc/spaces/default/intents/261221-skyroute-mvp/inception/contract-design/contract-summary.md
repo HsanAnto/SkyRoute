@@ -223,7 +223,7 @@ servers: [ { url: /internal/v1 } ]
 paths:
   /offers/search:
     post:
-      summary: Search this provider (called by SearchService with a 4 s budget)
+      summary: Search this provider (called by SearchService with a budget of 12.3 s for Ignav)
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/ProviderSearchRequest' } } }
       responses:
@@ -722,6 +722,7 @@ Rates are decimal strings, read into `BigDecimal`; results are rounded half-even
 | --- | --- | --- |
 | C4 | Exact retry budget of ticketing against the hold: a payment approved in the last seconds before `heldUntil` may leave no time for the two retries; it then fails as `TICKETING_FAILED` with a refund (accepted by Q4) | None (behavior defined); revisited in U11 Functional Design |
 | C1 | Which Ignav and SerpApi fields map to `carrierName` and `aircraft` depends on their responses | U3, U5 (mapping only) |
+| C1 | Ignav needs up to 12 s: should faster providers' results be shown first and completed later, instead of one answer that waits for the slowest? Not decided | None now; U7 Functional Design (see U7 in `unit-of-work.md`) |
 
 ## Later corrections
 
@@ -732,6 +733,13 @@ Made in U3, because Ignav gives no booking link with its search. The files in `c
 | C1 | New `POST /offers/{offerId}/booking-link`; `Offer` may carry `bookingLinkOnRequest: true`, and an absent `bookingLink` means "Link unavailable" only when that is absent too; new problem `/problems/provider-paused` |
 | C2 | New `POST /offers/booking-link`; `ProviderOffer` may carry `bookingToken`; the `502` problem may carry `realCall: true` |
 | C8 | The gateway waits 5 s for `search-service` instead of 4 s, and `search-service` 4 s for each provider instead of 3 s |
+
+Made on 2026-12-22, after real calls to Ignav (ADR 0007, second amendment).
+
+| Contract | Correction |
+| --- | --- |
+| C2 | The `502` and the `410` carry `realCall: true` whenever a request was sent to the real provider, also after a timeout |
+| C8 | The gateway waits 13.5 s for `search-service`; `search-service` waits 12.3 s for a search at Ignav and 6.3 s for a booking link |
 
 ## Documentation update list (end of Inception)
 

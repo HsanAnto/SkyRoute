@@ -73,15 +73,15 @@ search_body() { # destination, days ahead
 
 # One call; prints its status and time.
 post() {
-  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 10 \
-    -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" || printf '000 10\n'
+  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 15 \
+    -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" || printf '000 15\n'
 }
 press() {
-  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 10 -X POST \
-    "$GATEWAY_URL/api/v1/offers/$1/booking-link" || printf '000 10\n'
+  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 15 -X POST \
+    "$GATEWAY_URL/api/v1/offers/$1/booking-link" || printf '000 15\n'
 }
 fetch() {
-  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 10 "$GATEWAY_URL$1" || printf '000 10\n'
+  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 15 "$GATEWAY_URL$1" || printf '000 15\n'
 }
 
 # Reads "status seconds" lines; prints the figures and counts a miss when the figure is not under the target.
@@ -115,7 +115,7 @@ done
 
 # Searches and prints the offer IDs, one per line.
 offer_ids() {
-  curl -sS --max-time 10 -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" \
+  curl -sS --max-time 15 -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" \
     | grep -o '"offerId":"[^"]*"' | cut -d'"' -f4 || true
 }
 
@@ -165,7 +165,7 @@ for ((i = 0; i < AT_ONCE; i++)); do bodies+=("$(search_body SCL $((40 + i)))"); 
 for ((i = 0; i < AT_ONCE; i++)); do post "${bodies[$i]}" >"$WORK_DIR/at-once-$i" & done
 wait
 cat "$WORK_DIR"/at-once-* >"$WORK_DIR/at-once"
-report "$AT_ONCE searches at once" 4800 max <"$WORK_DIR/at-once"
+report "$AT_ONCE searches at once" 5000 max <"$WORK_DIR/at-once"
 if awk '$2 < 1.5 { fast++ } END { exit fast ? 0 : 1 }' "$WORK_DIR/at-once"; then
   printf 'The provider did not wait 1.5 s: WireMock runs with older mappings. Restart it and measure again:\n' >&2
   printf '  docker compose -f %s --profile apps restart ignav-wiremock\n' "$COMPOSE_FILE" >&2

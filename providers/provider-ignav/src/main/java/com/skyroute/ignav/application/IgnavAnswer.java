@@ -17,6 +17,7 @@ public record IgnavAnswer<T>(boolean realCall, End end, T content, Integer statu
         ERROR,
         UNREADABLE,
         TIMEOUT,
+        LOST,
         UNREACHABLE
     }
 
@@ -28,7 +29,7 @@ public record IgnavAnswer<T>(boolean realCall, End end, T content, Integer statu
         return new IgnavAnswer<>(realCall, End.ERROR, null, status, code);
     }
 
-    /** A success status arrived, so a real call was charged, but its content cannot be used. */
+    /** A success status arrived, but its content cannot be used. */
     public static <T> IgnavAnswer<T> unreadable(boolean realCall) {
         return new IgnavAnswer<>(realCall, End.UNREADABLE, null, OK, null);
     }
@@ -37,8 +38,19 @@ public record IgnavAnswer<T>(boolean realCall, End end, T content, Integer statu
         return new IgnavAnswer<>(realCall, End.TIMEOUT, null, null, null);
     }
 
+    /** The connection was lost before a status, so Ignav may have received the request. */
+    public static <T> IgnavAnswer<T> lost(boolean realCall) {
+        return new IgnavAnswer<>(realCall, End.LOST, null, null, null);
+    }
+
+    /** No connection, so Ignav received nothing. */
     public static <T> IgnavAnswer<T> unreachable(boolean realCall) {
         return new IgnavAnswer<>(realCall, End.UNREACHABLE, null, null, null);
+    }
+
+    /** Whether a request was sent to the real Ignav. Such a call counts, whatever came back (ADR 0007). */
+    boolean usesAllowance() {
+        return realCall && end != End.UNREACHABLE;
     }
 
     /** The result of an answer that has no content. */
@@ -47,6 +59,7 @@ public record IgnavAnswer<T>(boolean realCall, End end, T content, Integer statu
             case ERROR -> CallResult.ofError(operation, status, code);
             case UNREADABLE -> CallResult.UNREADABLE;
             case TIMEOUT -> CallResult.TIMEOUT;
+            case LOST -> CallResult.CONNECTION_LOST;
             case UNREACHABLE -> CallResult.UNREACHABLE;
             case CONTENT -> throw new IllegalStateException("The answer has content");
         };

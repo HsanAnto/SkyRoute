@@ -75,11 +75,11 @@ class FindBookingLinkTest {
     }
 
     @Test
-    void anUnknownTokenMeansTheOfferIsGone() {
+    void anUnknownTokenMeansTheOfferIsGoneAndTheRealCallCounts() {
         ignav.realCall = true;
         ignav.answersError(404, IgnavCode.IGNAV_ID_NOT_FOUND);
 
-        assertThat(find.find(TOKEN, 1)).isEqualTo(new OfferGone());
+        assertThat(find.find(TOKEN, 1)).isEqualTo(new OfferGone(true));
         assertThat(ignav.call().result()).isEqualTo(CallResult.GONE);
     }
 
@@ -95,17 +95,17 @@ class FindBookingLinkTest {
         "302, UNKNOWN,             REFUSED",
         "503, UNKNOWN,             REFUSED"
     })
-    void everyOtherStatusIsAFailureThatWasNotCharged(int status, IgnavCode code, CallResult result) {
+    void everyOtherStatusIsAFailureThatCountsBecauseItWasSent(int status, IgnavCode code, CallResult result) {
         ignav.realCall = true;
         ignav.answersError(status, code);
 
-        assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(false));
+        assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(true));
         assertThat(ignav.call().result()).isEqualTo(result);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void anUnreadableAnswerIsChargedOnlyInRealMode(boolean realCall) {
+    void anUnreadableAnswerCountsOnlyInRealMode(boolean realCall) {
         ignav.failure = IgnavAnswer.unreadable(realCall);
 
         assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(realCall));
@@ -113,16 +113,22 @@ class FindBookingLinkTest {
     }
 
     @Test
-    void noAnswerInTimeOrNoConnectionIsAFailureThatWasNotCharged() {
+    void aCallThatWasSentCountsAndOneThatNeverLeftDoesNot() {
         ignav.failure = IgnavAnswer.timeout(true);
-        assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(false));
+        assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(true));
+
+        ignav.failure = IgnavAnswer.lost(true);
+        assertThat(find.find(TOKEN, 2)).isEqualTo(new ProviderFailure(true));
 
         ignav.failure = IgnavAnswer.unreachable(true);
         assertThat(find.find(TOKEN, 1)).isEqualTo(new ProviderFailure(false));
 
         assertThat(ignav.measured)
                 .extracting(IgnavCall::result)
-                .containsExactly(CallResult.TIMEOUT, CallResult.UNREACHABLE);
+                .containsExactly(CallResult.TIMEOUT, CallResult.CONNECTION_LOST, CallResult.UNREACHABLE);
+        assertThat(ignav.measured)
+                .extracting(IgnavCall::trip)
+                .containsExactly(TripType.ONE_WAY, TripType.ROUND_TRIP, TripType.ONE_WAY);
     }
 
     private void assertNoLink() {

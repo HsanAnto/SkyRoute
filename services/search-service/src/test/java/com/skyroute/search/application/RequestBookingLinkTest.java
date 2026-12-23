@@ -145,7 +145,7 @@ class RequestBookingLinkTest {
                         "reserve",
                         "call token-1 slices=1",
                         "place closed",
-                        "settle SUCCESSFUL_REAL",
+                        "settle REAL",
                         "finish holder-1 FOUND " + LINK.value() + " until " + EXPIRES);
         assertThat(provider.authorization).isEqualTo(new Reservation(Provider.IGNAV, QuotaPeriods.at(NOW)));
         assertThat(quota.settled).isEqualTo(provider.authorization);
@@ -173,7 +173,7 @@ class RequestBookingLinkTest {
 
     @Test
     void anOfferIgnavForgotIsGoneAndItsSearchIsDiscarded() {
-        provider.lookup = LinkLookup.gone();
+        provider.lookup = LinkLookup.gone(CallResult.FAILED);
 
         assertThatThrownBy(this::press).isInstanceOf(OfferGoneException.class);
 
@@ -187,7 +187,7 @@ class RequestBookingLinkTest {
                 LinkLookup.failed(CallResult.FAILED),
                 LinkLookup.failed(CallResult.NEVER_SENT),
                 LinkLookup.failed(CallResult.UNCERTAIN),
-                LinkLookup.failed(CallResult.SUCCESSFUL_REAL))) {
+                LinkLookup.failed(CallResult.REAL))) {
             events.clear();
             provider.lookup = failure;
 
@@ -483,7 +483,7 @@ class RequestBookingLinkTest {
 
     private final class FakeProvider implements ProviderSearchPort {
 
-        private LinkLookup lookup = LinkLookup.found(CallResult.SUCCESSFUL_REAL, LINK);
+        private LinkLookup lookup = LinkLookup.found(CallResult.REAL, LINK);
         private RuntimeException error;
         private boolean full;
         private CallAuthorization authorization;

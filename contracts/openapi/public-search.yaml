@@ -72,7 +72,7 @@ paths:
         '504':
           description: >-
             Problem Details `/problems/upstream-timeout` from api-gateway when search-service did not
-            answer within the route timeout of 5 s (C8).
+            answer within the route timeout of 13.5 s (C8).
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -190,7 +190,7 @@ paths:
         '504':
           description: >-
             Problem Details `/problems/upstream-timeout` from api-gateway when search-service did not
-            answer within the route timeout of 5 s (C8).
+            answer within the route timeout of 13.5 s (C8).
           headers:
             X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:

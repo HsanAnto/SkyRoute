@@ -4,6 +4,7 @@ import com.skyroute.ignav.application.CallResult;
 import com.skyroute.ignav.application.IgnavCall;
 import com.skyroute.ignav.application.IgnavCallsPort;
 import com.skyroute.ignav.application.Operation;
+import com.skyroute.ignav.application.TripType;
 import com.skyroute.ignav.domain.LeftOutReason;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -11,6 +12,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -31,7 +33,11 @@ public class IgnavTelemetry implements IgnavCallsPort {
     static final String CALLS = "skyroute.ignav.calls";
     static final String LEFT_OUT = "skyroute.ignav.left.out";
 
+    /** The targets for 95% of the searches: 5 s one way and 10 s round trip (NFR1). Each has its own bucket. */
+    private static final Duration[] TARGETS = {Duration.ofSeconds(5), Duration.ofSeconds(10)};
+
     private static final String OPERATION = "operation";
+    private static final String TRIP = "trip";
     private static final String REAL = "real";
     private static final String RESULT = "result";
 
@@ -40,9 +46,20 @@ public class IgnavTelemetry implements IgnavCallsPort {
     private final ObservationRegistry observations;
     private final MeterRegistry meters;
 
-    public IgnavTelemetry(ObservationRegistry observations, MeterRegistry meters) {
+    /**
+     * The usual results of a search are published from the start with 0 calls. Real searches are rare, and Prometheus
+     * cannot see the increase of a series that appears with its first call.
+     *
+     * @param realCalls whether this adapter calls the real Ignav
+     */
+    public IgnavTelemetry(ObservationRegistry observations, MeterRegistry meters, boolean realCalls) {
         this.observations = observations;
         this.meters = meters;
+        for (TripType trip : TripType.values()) {
+            for (CallResult result : List.of(CallResult.SUCCESS, CallResult.EMPTY, CallResult.TIMEOUT)) {
+                timer(Operation.SEARCH, trip, realCalls, result);
+            }
+        }
     }
 
     /** Marks a span as failed; it has no stack trace, because the result says everything. */
@@ -62,6 +79,7 @@ public class IgnavTelemetry implements IgnavCallsPort {
             Measured<T> measured = call.get();
             Duration latency = Duration.ofNanos(System.nanoTime() - started);
             IgnavCall ended = measured.call();
+            observation.lowCardinalityKeyValue(TRIP, label(ended.trip()));
             observation.lowCardinalityKeyValue(REAL, Boolean.toString(ended.realCall()));
             observation.lowCardinalityKeyValue(RESULT, label(ended.result()));
             if (!ended.result().isAnswered()) {
@@ -74,22 +92,28 @@ public class IgnavTelemetry implements IgnavCallsPort {
     }
 
     private void count(IgnavCall call, Duration latency) {
-        Timer.builder(CALLS)
-                .description("Time of the calls to Ignav or its stand-in")
-                .tag(OPERATION, label(call.operation()))
-                .tag(REAL, Boolean.toString(call.realCall()))
-                .tag(RESULT, label(call.result()))
-                .publishPercentileHistogram()
-                .register(meters)
-                .record(latency);
+        timer(call.operation(), call.trip(), call.realCall(), call.result()).record(latency);
         call.leftOut()
                 .forEach((reason, itineraries) ->
                         meters.counter(LEFT_OUT, "reason", label(reason)).increment(itineraries));
     }
 
+    private Timer timer(Operation operation, TripType trip, boolean realCall, CallResult result) {
+        return Timer.builder(CALLS)
+                .description("Time of the calls to Ignav or its stand-in")
+                .tag(OPERATION, label(operation))
+                .tag(TRIP, label(trip))
+                .tag(REAL, Boolean.toString(realCall))
+                .tag(RESULT, label(result))
+                .publishPercentileHistogram()
+                .serviceLevelObjectives(TARGETS)
+                .register(meters);
+    }
+
     private static void write(IgnavCall call, Duration latency) {
         LoggingEventBuilder line = log.atLevel(level(call.result()))
                 .addKeyValue(OPERATION, call.operation())
+                .addKeyValue(TRIP, call.trip())
                 .addKeyValue(REAL, call.realCall())
                 .addKeyValue(RESULT, call.result())
                 .addKeyValue("latencyMs", latency.toMillis());

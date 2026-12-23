@@ -14,7 +14,7 @@ Ignav gives 1,000 free calls ever, and SkyRoute stops at 900 (ADR 0007). Searche
 
 - One hash per provider, `quota:{provider}`, without expiry: `lifetime`, `month:yyyy-MM`, `day:yyyy-MM-dd` and `failed:yyyy-MM-dd`, in UTC.
 - `reserve.lua` removes old fields, compares every limited counter with its cut-off, and adds 1 to all of them or changes nothing.
-- `settle.lua` runs after the call: it keeps the count, gives it back, or gives it back and adds a failed call. It never goes below zero.
+- A real call that was sent stays counted, also after a timeout. `settle.lua` runs only for the others: it gives the call back, and adds a failed call when the adapter failed. It never goes below zero.
 - The service sends each script once. A script whose answer was lost may have run, and the count then stays too high, which is the safe side.
 - Redis keeps its append-only file on the volume `redis-data`.
 
