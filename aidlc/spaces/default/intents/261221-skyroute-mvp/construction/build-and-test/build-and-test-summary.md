@@ -1,76 +1,178 @@
-# Build and Test Summary - phase 0 (u1-walking-skeleton)
+# Build and Test Summary - phase 1 (U1 to U4)
 
-Single Build and Test pass for the phase 0 close, over the only Unit built so far. The full Build and Test runs again once every Unit is built.
+Phase 1 review of 2026-12-22, on `main` at `4745e94`: a single Build and Test pass over the four Units built so far. The full Build and Test runs again once every Unit is built.
 
 ## Build status
 
-Build succeeded: three Spring Boot services (format check, tests, coverage floors), the Angular frontend (lint, format, tests, build) and four images. Prerequisites and commands: `build-instructions.md`.
+Build succeeded: three Spring Boot services, the Angular frontend and four images. Commands and prerequisites: `build-instructions.md`. Results: `test-results.md`.
+
+**Every command passed (1,358 tests), the demo with real prices worked and the three checks by hand passed. The review stays open** for six SonarCloud issues of severity Blocker, fixed on `fix/sonar-blocker-issues` and not merged yet, and for a decision about the time limits for Ignav.
 
 ## Test types
 
 | Type | Where | Instructions |
 | --- | --- | --- |
-| Unit (domain, test-first) | JUnit 5, AssertJ; Vitest | `u1-walking-skeleton/code-generation/unit-test-instructions.md` |
-| Integration (HTTP boundaries with WireMock, contracts, ArchUnit) | Spring Boot Test | `integration-test-instructions.md` |
-| Whole stack (cold start, trace, failure path) | `scripts/verify.sh` | `integration-test-instructions.md` |
-| Latency | `scripts/measure-search.sh` | `integration-test-instructions.md` |
-| Image scan, accessibility, secret scan, static analysis | Trivy, axe, gitleaks, SonarCloud | run locally where possible; all run in CI |
+| Unit | JUnit 5; Vitest in jsdom | `unit-test-instructions.md` of each Unit |
+| Integration, contracts, architecture | Spring Boot Test, WireMock, real Redis, ArchUnit | `integration-test-instructions.md` |
+| Whole stack | `scripts/verify.sh` | same |
+| Browser, accessibility | Playwright and axe in Chromium and Firefox | same |
+| Speed and load | `scripts/measure-search.sh` | same |
+| Images, packages, secrets, static analysis | Trivy, npm audit, gitleaks, SonarCloud | Here and in CI |
 
 Performance and security instruction files are not generated: the strategy is Standard.
 
 ## Coverage expectations
 
-Per service: at least 70% line coverage overall and 80% of the domain package (team floors), plus the mvp scope floor of 80% on the assembled project. Frontend: reported, no affirmed floor.
+Each service at least 70% of its lines and 80% of its domain package; the frontend 70%, and 80% of its search rules, address and formats; the whole project 80%. All met: 95.7% to 97.2% for each part, 97.0% for the project.
 
 ## Target Verification Matrix
 
+"U2 NFR1.1" is the target NFR1.1 in `construction/u2-search-service/nfr-requirements/`, and the same for the other Units. Targets proven by the same test share a row. Every test named passed in this run; `test-results.md` has the numbers. "Review" means that the source or document was read, in this run or in the Unit's code review. Tests in jsdom are not browser evidence.
+
+### Whole project
+
 | Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| NFR12.1-gw | nfr-requirements/reliability-requirements.md NFR12.1 | api-gateway service >= 70%, domain >= 80% | 95.1%, 95.2% | test-results.md Coverage | build-and-test | Met |
-| NFR12.1-search | same | search-service >= 70%, >= 80% | 93.4%, 82.9% | test-results.md Coverage | build-and-test | Met |
-| NFR12.1-ignav | same | provider-ignav >= 70%, >= 80% | 95.6%, 100% | test-results.md Coverage | build-and-test | Met |
-| SCOPE-MVP-COV | org.md Testing Posture (mvp) | 80% line coverage, assembled project | Java 94.6%, frontend 90.7% | test-results.md Coverage | build-and-test | Met |
-| TC-TESTS-PASS | code-generation-plan.md Testing Contract | every test passes | 126/126 | test-results.md Tests | build-and-test | Met |
-| TC-CI-BEFORE-MERGE | code-generation-plan.md Testing Contract; team.md | selected tests run in CI before merge | - | - | ci-pipeline | N/A (CI Pipeline, later in this plan, sets up CI to run these tests before merge) |
-| NFR13.1 | performance-requirements.md | core healthy within 180 s | 21 s | test-results.md Cold start, run 2 | build-and-test | Met |
-| NFR13.2 | performance-requirements.md | apps healthy within 5 min | 28 s (both runs) | test-results.md Cold start | build-and-test | Met |
-| NFR13.3 | reliability-requirements.md | health checks; ordered start | all containers healthy in order | verify.sh run 2 | build-and-test | Met |
-| NFR13.4 | reliability-requirements.md | unhealthy container named, others keep running | named the leftover containers | verify.sh run 3 earlier on 2026-12-21 (code-summary deviation 14) | build-and-test | Met |
-| NFR13.5 | reliability-requirements.md | adapter down gives 503 with the ID | 503 `no-provider-available`, ID echoed | verify.sh run 2; SearchControllerIntegrationTest | build-and-test | Met |
-| NFR13.6 | reliability-requirements.md | search stub unreachable gives a Problem 503 within 4 s | 503 `service-unavailable` | GatewayUnreachableIntegrationTest | build-and-test | Met |
-| NFR13.7 | reliability-requirements.md | browser gives up after 10 s | tested | api-client.spec.ts (jsdom) | build-and-test | Met |
-| NFR13.8 | reliability-requirements.md | missing configuration stops start-up naming the key | exit 1 naming `skyroute.search.ignav.baseUrl` | test-results.md Other checks | build-and-test | Met |
-| NFR16.1 | performance-requirements.md | stub search p95 under 1 s | p95 24 ms | measure-search.sh | build-and-test | Met |
-| NFR16.2 | performance-requirements.md | 3 s adapter budget, then 503 | tested with a WireMock delay | IgnavProviderClientTest | build-and-test | Met |
-| NFR16.3 | scalability-requirements.md | one instance per service | one each | docker-compose.yml | build-and-test | Met |
-| NFR16.4 | scalability-requirements.md | fits 16 GB; heaps 384 MB; Jaeger 512 MB | limits 4,736 MB; peak use about 1.7 GB | verify.sh memory check and memory table | build-and-test | Met |
-| NFR16.5 | scalability-requirements.md | stateless services | no state held | code review; SearchUseCase | build-and-test | Met |
-| NFR17.1 | scalability-requirements.md | zero spend | WireMock only, no cloud | docker-compose.yml | build-and-test | Met |
-| NFR11.1 | observability-requirements.md | UUID kept and lowercased, others replaced | tested; uppercase sample echoed lowercase | CorrelationIdTest; gateway spike | build-and-test | Met |
-| NFR11.2 | observability-requirements.md | invalid `traceparent` starts a new trace | tested | GatewayRoutingIntegrationTest | build-and-test | Met |
-| NFR11.3 | observability-requirements.md | Collector or Jaeger loss never fails a request | tested; Maven tests pass with export failing | telemetry.service.spec.ts; test-results.md | build-and-test | Met |
-| NFR11.4 to NFR11.7 | observability-requirements.md | 100% sampling, one trace end to end, Jaeger in memory 10,000 traces, Collector in the profile | trace found with all three services after 4 s; frontend span is the root | verify.sh run 2; OTel spike | build-and-test | Met |
-| NFR11.8 | observability-requirements.md | JSON log lines with correlation and trace IDs | ECS JSON lines observed | Maven test output | build-and-test | Met |
-| NFR11.9, NFR11.10 | observability-requirements.md | health and metrics endpoints, per-route metrics | health used by Compose; Prometheus scrapes | verify.sh | build-and-test | Met |
-| NFR9.1 | security-requirements.md | no secret or `.env` committed | none staged | test-results.md Other checks | build-and-test | Met |
-| NFR9.2 | security-requirements.md | a found secret blocks the merge | - | `secret-scan.yml` on the first pull request | ci-pipeline | N/A (CI Pipeline, later in this plan, sets up CI to run these tests before merge) |
-| NFR9.3 | security-requirements.md | adapter starts without a key | runs with no key set | verify.sh | build-and-test | Met |
-| NFR9.4 to NFR9.8 | security-requirements.md | CORS rules on the gateway and the Collector | tested; Collector preflight checked | GatewayRoutingIntegrationTest; OTel spike | build-and-test | Met |
-| NFR10.1 | security-requirements.md | no critical finding in images | 0 CRITICAL in 4 images | test-results.md Other checks | build-and-test | Met |
-| NFR10.2 | security-requirements.md | images pinned, never `latest` | all pinned | Dockerfiles, docker-compose.yml | build-and-test | Met |
-| NFR12.2 | reliability-requirements.md | no blocking static-analysis issue | - | `sonar.yml` on the first pull request | ci-pipeline | N/A (CI Pipeline, later in this plan, sets up CI to run these tests before merge) |
-| NFR14.1 | reliability-requirements.md | axe: no serious or critical violation in a real browser | not run here (no ChromeDriver) | `ci-frontend.yml` on the first pull request | ci-pipeline | Unverified (browser check: no real browser engine ran it here) |
-| NFR15.1, NFR15.2 | security-requirements.md | no personal data in logs or spans | none: span attributes limited, no bodies logged | verify.sh trace; log output | build-and-test | Met |
+| SCOPE-MVP-COV | Testing Contract of each `code-generation-plan.md` | 80% of the lines of the project | 97.0% | Coverage | build-and-test | Met |
+| TC-TESTS-PASS | same | Every test passes | 1,358 of 1,358 | Tests | build-and-test | Met |
+| TC-CI-BEFORE-MERGE | same | The tests run in CI before merge | All seven checks are required on `main` and passed on pull request 20 | Other checks | ci-pipeline | Met |
+
+### U1 u1-walking-skeleton
+
+Checked again because later Units changed its files.
+
+| Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| U1 NFR9.1, NFR9.2, NFR9.3 | security-requirements.md | No secret committed; one found blocks the merge; starts without a key | None; `secret-scan` is required and green; starts with real calls off | gitleaks on `main`; ruleset; verify.sh | build-and-test | Met |
+| U1 NFR9.4 to NFR9.8 | same | CORS rules of the gateway and the Collector | Tested | GatewayRoutingIntegrationTest; browser tests | build-and-test | Met |
+| U1 NFR10.1, NFR10.2 | same | No critical finding; images pinned | 0 critical in 4 images; pinned | Trivy; review | build-and-test | Met |
+| U1 NFR11.1 to NFR11.3 | observability-requirements.md | Correlation ID rules; invalid trace header; losing the Collector fails nothing | Tested | CorrelationIdTest; GatewayRoutingIntegrationTest; telemetry.service.spec.ts (jsdom) | build-and-test | Met |
+| U1 NFR11.4 to NFR11.10 | same | One trace end to end, JSON logs, health and metrics | One trace after 5 s; health and metrics in use | verify.sh; MetricsExportTest | build-and-test | Met |
+| U1 NFR12.1 | reliability-requirements.md | 70% and 80% of each service | 95.7% to 97.1%, and 95.2% to 99.0% | Coverage | build-and-test | Met |
+| U1 NFR12.2 | same | No blocking static-analysis issue | The gate passes, with 6 issues of severity Blocker | SonarCloud; F-1 | build-and-test | Not Met |
+| U1 NFR13.1, NFR13.2 | performance-requirements.md | Core in 180 s, the rest in 5 min | Inside both budgets from an empty machine | `e2e.yml` of pull request 20 | build-and-test | Met |
+| U1 NFR13.3 to NFR13.5 | reliability-requirements.md | Health in order; the unhealthy one is named; adapter down gives 503 | All pass | verify.sh; naming was seen in phase 0 | build-and-test | Met |
+| U1 NFR13.6 to NFR13.8 | same | Gateway answers 503 when the service is away; the browser stops at 10 s; missing settings stop the start | Tested | GatewayUnreachableIntegrationTest; failures.spec.ts (Chromium, Firefox); StartUpTest | build-and-test | Met |
+| U1 NFR14.1 | same | No serious axe violation in a real browser | None. Phase 0 left it unverified | accessibility.spec.ts (Chromium) | build-and-test | Met |
+| U1 NFR15.1, NFR15.2 | security-requirements.md | No personal data in logs or traces | None | TelemetryIntegrationTest; verify.sh | build-and-test | Met |
+| U1 NFR16.1 to NFR16.5, NFR17.1 | performance- and scalability-requirements.md | Search under 1 s; adapter limit; one instance, stateless; memory; no spending | 8 ms stored; limits replaced by U3; 4,864 MB; no cloud | measure-search.sh; verify.sh; review | build-and-test | Met |
+
+### U2 u2-search-service
+
+U3 changed three of these limits: 3.8 s to 4.8 s for any search (NFR1.1, NFR16.3) and 3 s to 4 s for the adapter (NFR1.2). They were checked at the new values.
+
+| Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| U2 NFR1.1, NFR1.2 | performance-requirements.md | Any search ends in time; the provider call is abandoned at its limit | Tested | WholeServiceTest; IgnavProviderClientTest | build-and-test | Met |
+| U2 NFR2.1 | same | Cached search p95 under 300 ms | 8 ms | measure-search.sh | build-and-test | Met |
+| U2 NFR2.2 | same | Airports p95 under 200 ms | 5 ms | measure-search.sh | build-and-test | Met |
+| U2 NFR2.3 | same | Offer details p95 under 200 ms | 6 ms | measure-search.sh | build-and-test | Met |
+| U2 NFR2.4 | same | A use of Redis ends at 200 ms | Tested | RedisClientTest | build-and-test | Met |
+| U2 NFR4.1 to NFR4.4 | reliability-requirements.md | Provider or Redis down: clear answers, recovery in 10 s | Tested; 1 s after a restart | IgnavProviderClientTest; WholeServiceTest; verify.sh | build-and-test | Met |
+| U2 NFR4.5 | same | A failed write does not change the answer | Tested | SearchFlightsTest | build-and-test | Met |
+| U2 NFR9.1 to NFR9.3 | security-requirements.md | No token needed; only the gateway published; only three routes | Tested; only ports 8080 and 4200 of the services are published, on 127.0.0.1 | SearchControllerIntegrationTest; GatewaySearchRoutesIntegrationTest; container list | build-and-test | Met |
+| U2 NFR9.4, NFR9.5, NFR9.7 | same | Limits on inputs and answers; safe errors | Tested | SearchControllerIntegrationTest; IgnavProviderClientTest | build-and-test | Met |
+| U2 NFR9.6, NFR9.8, NFR9.9 | same | Only `https` links; safe Redis keys; no secret | Tested; review | Domain tests; gitleaks | build-and-test | Met |
+| U2 NFR10.1 | same | No critical finding | 0 | Trivy | build-and-test | Met |
+| U2 NFR10.2 | same | Airport list committed with source and date | Present | `airports-source.txt` | build-and-test | Met |
+| U2 NFR11.1 to NFR11.6 | observability-requirements.md | One trace, outcome in the span, one log line for each outcome | Tested; also seen in the real search | TelemetryIntegrationTest; RedisClientTest; verify.sh | build-and-test | Met |
+| U2 NFR11.7 to NFR11.12 | same | Six metrics with fixed labels | Tested | TelemetryIntegrationTest | build-and-test | Met |
+| U2 NFR12.1 | reliability-requirements.md | 70% and 80% | 96.9% and 97.2% | Coverage | build-and-test | Met |
+| U2 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 3 Blocker issues in this service | SonarCloud; F-1 | build-and-test | Not Met |
+| U2 NFR12.3, NFR12.4 | same | Critical rules test-first; contracts checked | Recorded in the plan; tested | `code-summary.md`; OpenApiContractTest | build-and-test | Met |
+| U2 NFR13.1 to NFR13.4 | same | Starts healthy; bad settings stop it; health stays up; clean stop | Tested | verify.sh; StartUpTest; WholeServiceTest | build-and-test | Met |
+| U2 NFR15.1, NFR15.2 | security-requirements.md | No links, IDs or request text in logs, traces and labels | Tested | TelemetryIntegrationTest | build-and-test | Met |
+| U2 NFR16.1, NFR16.2 | performance-requirements.md | Heap at most 384 MB; Redis at most 80 MB | 224 MB; 80 MB | Dockerfile; verify.sh | build-and-test | Met |
+| U2 NFR16.3 | scalability-requirements.md | 20 searches at once, all answered in time | 20 of 20, slowest 1.54 s | measure-search.sh | build-and-test | Met |
+| U2 NFR16.4 to NFR16.6 | same | No state; results expire and stay under 1 MB; counters survive a full Redis | Tested | RedisQuotaAdapterTest; RedisStoredResultsAdapterTest; RedisClientTest | build-and-test | Met |
+| U2 NFR17.1, NFR17.2, NFR17.9 | security-requirements.md | Never past a limit; no call without counters; 30 failed calls a day | Tested, with 50 threads and one call left | RedisQuotaAdapterTest; WholeServiceTest | build-and-test | Met |
+| U2 NFR17.3 | same | Tests use stand-ins only | Real calls off during every run | `application-test.yml`; review | build-and-test | Met |
+| U2 NFR17.4 | scalability-requirements.md | At most 7 counters | Tested | RedisQuotaAdapterTest | build-and-test | Met |
+| U2 NFR17.5, NFR17.6 | reliability-requirements.md | Counters survive a restart; a crash errs on the safe side | Survived; review | verify.sh | build-and-test | Met |
+| U2 NFR17.7, NFR17.8 | same | READMEs explain the counters; steps run once | Both steps run on 2026-12-22 | Compose README; `search-service` README | build-and-test | Met |
+
+### U3 u3-provider-ignav
+
+| Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| U3 NFR1.1, NFR1.4 | performance-requirements.md | Adapter waits at most 3.7 s, or 3.2 s for a link | Tested. The real search took 3.58 s, see Known limitations | IgnavClientTest; demo trace | build-and-test | Met |
+| U3 NFR1.2, NFR1.5 | same | `search-service` waits at most 4 s and 3.5 s | Tested | IgnavProviderClientTest | build-and-test | Met |
+| U3 NFR1.3, NFR1.6 | same | Any search in 4.8 s, any press in 4.5 s | Tested | WholeServiceTest | build-and-test | Met |
+| U3 NFR1.7 | same | Gateway waits 5 s | Tested | GatewayRoutingIntegrationTest | build-and-test | Met |
+| U3 NFR2.1 | same | Known link p95 under 200 ms | 6 ms | measure-search.sh | build-and-test | Met |
+| U3 NFR2.2 | same | 200 offers: 300 ms and 200 ms | 12 ms and 11 ms | measure-search.sh | build-and-test | Met |
+| U3 NFR2.3 | same | Adapter's own work p95 under 100 ms | at most 28 ms | measure-search.sh | build-and-test | Met |
+| U3 NFR4.1 to NFR4.3 | reliability-requirements.md | Each failure of Ignav has its answer; one bad itinerary removes no other | Tested | SearchFaresTest; IgnavClientTest; ItineraryMapperTest | build-and-test | Met |
+| U3 NFR4.4, NFR4.8 | same | Stored data answers while Ignav is down; recovery from Redis | Tested | WholeServiceTest; verify.sh | build-and-test | Met |
+| U3 NFR4.5 to NFR4.7, NFR4.9 | same | Presses that fail, wait or lose their holder end well | Tested | RedisBookingLinksAdapterTest; BookingLinkIntegrationTest | build-and-test | Met |
+| U3 NFR9.1 to NFR9.4 | security-requirements.md | The key is only in the environment and never shown or sent elsewhere | Tested with a marker key; none in the trace of the real search | TelemetryIntegrationTest; IgnavClientTest; CallModeTest; gitleaks | build-and-test | Met |
+| U3 NFR9.5 to NFR9.8 | same | Ignav's answers are untrusted; links checked and never opened; no token in the browser | Tested | IgnavClientTest; SafeLinkTest; BookingLinkIntegrationTest | build-and-test | Met |
+| U3 NFR9.9 to NFR9.11 | same | Safe errors and keys; adapter not published | Tested; no published port | ProblemAdviceTest; RedisBookingLinksAdapterTest; container list | build-and-test | Met |
+| U3 NFR10.1, NFR10.2 | same | No critical finding; invented values in the stand-in | 0; checked against the specification | Trivy; StandInAnswersTest | build-and-test | Met |
+| U3 NFR11.1 to NFR11.8 | observability-requirements.md | One trace, call marked real or not, one log line for each call and press | Tested; the real call was marked `real: true` | TelemetryIntegrationTest of both services; StartUpTest; demo trace | build-and-test | Met |
+| U3 NFR11.9 to NFR11.12 | same | Four metrics | Tested | TelemetryIntegrationTest of both services | build-and-test | Met |
+| U3 NFR12.1 | reliability-requirements.md | 70% and 80% | 97.1% and 99.0% | Coverage | build-and-test | Met |
+| U3 NFR12.2 | same | No blocking issue; formatting; architecture | Formatting and architecture pass; 1 Blocker issue in the adapter | SonarCloud; F-1 | build-and-test | Not Met |
+| U3 NFR12.3, NFR12.4 | same | Critical rules test-first; contracts checked | Recorded in the plan; tested | `code-summary.md`; StandInAnswersTest; OpenApiContractTest | build-and-test | Met |
+| U3 NFR13.1 to NFR13.4 | same | Starts without a key; clear refusal; health; clean stop | Tested | verify.sh; StartUpTest; WholeServiceTest | build-and-test | Met |
+| U3 NFR13.5, NFR13.6 | same | README steps run once; old entries ignored | Steps used in the demo; tested | Adapter README; RedisStoredResultsAdapterTest | build-and-test | Met |
+| U3 NFR15.1 to NFR15.3 | security-requirements.md | No link, token or ID in logs, traces and labels | Tested; none in the trace of the real search | BookingLinkIntegrationTest; TelemetryIntegrationTest; GatewaySearchRoutesIntegrationTest | build-and-test | Met |
+| U3 NFR16.1 | performance-requirements.md | Heap at most 384 MB; no memory error with answers of 5 MB | 256 and 224 MB; no error, 17 of 20 answered | measure-search.sh | build-and-test | Met |
+| U3 NFR16.2, NFR16.3 | scalability-requirements.md | At most 200 offers, under 1 MB | Tested | OfferSelectionTest; RedisStoredResultsAdapterTest | build-and-test | Met |
+| U3 NFR16.4 | same | 20 searches at once in 4.8 s | Slowest 1.54 s | measure-search.sh | build-and-test | Met |
+| U3 NFR16.5 to NFR16.7 | same | 50 places; no state; new entries expire | Tested | IgnavProviderClientTest; RedisBookingLinksAdapterTest | build-and-test | Met |
+| U3 NFR17.1 to NFR17.3 | security-requirements.md | Real calls only when asked for, and only to Ignav | Tested; off again after the demo | CallModeTest; StartUpTest; IgnavClientTest; verify.sh | build-and-test | Met |
+| U3 NFR17.4 to NFR17.9 | same | Every call reserved and counted; one call for many presses | Tested; the demo used 1 call for 2 searches | RequestBookingLinkTest; RedisBookingLinksAdapterTest; BookingLinkIntegrationTest; SearchFaresTest; IgnavClientTest | build-and-test | Met |
+| U3 NFR17.10, NFR17.11 | same | No test or script spends real calls | Scripts stop when real calls are on | test-require-stand-in.sh; review | build-and-test | Met |
+
+### U4 u4-search-ui
+
+| Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| U4 NFR1.1, NFR1.2 | performance-requirements.md | 20 cards in 1 s; 20 more in 200 ms | 33 ms; 45 ms | measurements.spec.ts (Chromium) | build-and-test | Met |
+| U4 NFR1.3 | same | Notice at 2 s, end at 10 s | As expected | failures.spec.ts (Chromium, Firefox) | build-and-test | Met |
+| U4 NFR1.4 | same | Asks 250 ms after the last key; late answers dropped | Tested | search-form.spec.ts (jsdom, as the target asks) | build-and-test | Met |
+| U4 NFR1.5, NFR1.6 | same | At most 500 kB on first opening; start files under 1 MB | 293 kB; 470 kB | measurements.spec.ts (Chromium); build | build-and-test | Met |
+| U4 NFR1.7, NFR1.8 | same | Compression and cache rules; no other site | Pass. `config.json` is `no-store`, stricter than asked | check-container.sh; safety.spec.ts (Chromium) | build-and-test | Met |
+| U4 NFR2.1 | same | Not measured apart from NFR1.1 and U2 NFR2.1 | 59 ms for the stored answer in the demo, 33 ms for the cards | Demo; measurements.spec.ts | build-and-test | Met |
+| U4 NFR9.1 to NFR9.5 | security-requirements.md | Content policy, headers, checked addresses, no script in the page | Pass | check-container.sh; check-index.mjs; safety.spec.ts (Chromium) | build-and-test | Met |
+| U4 NFR9.6 to NFR9.9 | same | Plain text only; addresses, IDs and links checked | Tested | offer-list.spec.ts, search-address.spec.ts, booking-links.spec.ts (jsdom, as the target asks) | build-and-test | Met |
+| U4 NFR9.10 to NFR9.12 | same | The provider's tab knows nothing of SkyRoute; no real site opened | Pass | search.spec.ts (Chromium, Firefox); `e2e/support/test.ts` | build-and-test | Met |
+| U4 NFR9.13 | same | No key in the frontend | None | gitleaks; check-container.sh | build-and-test | Met |
+| U4 NFR10.1, NFR10.2 | same | No critical finding; packages fixed | 0; 0 in the shipped packages | Trivy; npm audit; `ci-frontend.yml` | build-and-test | Met |
+| U4 NFR11.1 to NFR11.3 | performance-requirements.md | Correlation ID on every call; reference under errors; works without the Collector | Tested | api-client.spec.ts, booking-action.spec.ts, telemetry.service.spec.ts (jsdom, as the target asks); verify.sh | build-and-test | Met |
+| U4 NFR12.1 | same | Works in Chromium and Firefox | 54 of 54 | Browser tests | build-and-test | Met |
+| U4 NFR12.2 | same | 70% of the lines, 80% of the rules | 97.2%; limits pass | Coverage | build-and-test | Met |
+| U4 NFR12.3 | same | No blocking SonarCloud issue; lint and formatting clean | Lint and formatting clean; 2 Blocker issues in tests | SonarCloud; F-1 | build-and-test | Not Met |
+| U4 NFR12.4 | same | `e2e.yml` inside 20 minutes | 5 minutes | Pull request 20 | build-and-test | Met |
+| U4 NFR13.1, NFR13.2 | same | Starts with the stack; never a blank page | Pass | verify.sh; failures.spec.ts (Chromium, Firefox) | build-and-test | Met |
+| U4 NFR14.1 | same | No serious axe violation | None on 5 pages, light and dark | accessibility.spec.ts (Chromium) | build-and-test | Met |
+| U4 NFR14.2 | same | Everything with the keyboard alone | Pass | keyboard.spec.ts (Chromium, Firefox) | build-and-test | Met |
+| U4 NFR14.3 | same | Each announcement once, also in NVDA | Tests pass; NVDA checked by the owner on 2026-12-22 | live-region.spec.ts (jsdom); F-2 | build-and-test | Met |
+| U4 NFR14.4 | same | No sideways scrolling at 320 px and at 200% zoom | 320 px passes; zoom checked by the owner on 2026-12-22 | layout.spec.ts (Chromium); F-2 | build-and-test | Met |
+| U4 NFR14.5 | same | No state by color alone, also in grayscale | Tests pass; grayscale checked by the owner on 2026-12-22 | offer-list.spec.ts (jsdom); F-2 | build-and-test | Met |
+| U4 NFR15.1 to NFR15.3 | security-requirements.md | Nothing kept in the browser, in traces or in the console | Pass | search.spec.ts (Chromium, Firefox); verify.sh; `e2e/support/test.ts` | build-and-test | Met |
+| U4 NFR16.1 | performance-requirements.md | Frontend inside 64 MB | 5 MB | verify.sh | build-and-test | Met |
+| U4 NFR17.1, NFR17.2 | same | One request for each press; tests stop when real calls are on | Tested | results-page.spec.ts (jsdom, as the target asks); start-check.spec.ts | build-and-test | Met |
 
 ## Readiness
 
 - Build-ready: yes.
-- Test-ready: yes; every local test and check passed.
-- Deployment-ready: "deployed" in this intent means the local Compose demo, which passes. The GitHub checks (secret scan, SonarCloud, axe, CI per service) run on the first pull request.
+- Test-ready: yes; every command passes.
+- Phase 1 closed: **not yet.** Four rows are Not Met for one reason (F-1 in `test-results.md`), until its fix is merged.
+- Deployment-ready: in this intent it means the local demo, which works with real prices.
 
 ## Known limitations
 
-- Accessibility was not checked in a real browser on this machine; `ci-frontend.yml` does it on GitHub.
-- SonarCloud needs the `SONAR_PROJECT_KEY` and `SONAR_ORGANIZATION` repository variables; without them `sonar.yml` skips with a notice.
-- Open review minors carried to phase 1: the gateway route `/api/v1/**` is wider than the design's `/api/v1/searches`; the gateway's connect and response timeouts add up to about 5 s instead of 4 s (504 seen after 4.27 s in the gateway spike); OTLP export errors are logged when the `apps` profile runs without `observability`.
-- HIGH image findings with a fix (OS packages in the Ubuntu and Alpine base images) are not blocking; Dependabot proposes base-image updates.
+- **Our time limits are too short for the real Ignav:** of four real calls, two were cut and two ended with about 0.1 s to spare. Options and their impact are in `test-results.md`.
+- A round trip in COP and a booking link are not proven with the real Ignav: both were cut. It is proven that a price for several travelers is their total.
+- The corrections made after U4's code review, and the later gateway and redirect changes, were tested but not reviewed again.
+- The gateway still has a heap of 384 MB in a container of 512 MB (277 MB in use now). U3 lowered the heap of the other two services for this reason.
+- The stand-in runs close to its limit, at 341 of 384 MB.
+- HIGH findings with a fix in the base images (Ubuntu, Alpine) do not block; Dependabot proposes the updates.
+- Records to correct: T-1 and T-2 of `cross-unit-traceability.md`.
+- Documents to update when the phase closes: the status in the root README, the pending demo in `providers/provider-ignav/README.md`, and `construction/ci-pipeline/`, which still describes phase 0.
+
+## Phase estimate
+
+`docs/07-backlog.md` gives phase 1 two and a half weeks. Its production code was merged on 2026-12-22, one day after phase 0 closed, so the trim rule does not apply.

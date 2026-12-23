@@ -11,7 +11,7 @@ public record Money(BigDecimal amount, String currency) {
 
     private static final int MAX_INTEGER_DIGITS = 12;
     private static final int MAX_DECIMALS_READ = 30;
-    private static final Pattern CURRENCY = Pattern.compile("[A-Z]{3}");
+    private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
 
     /** The price, or {@code null} when the two values are not one. */
     public static Money of(BigDecimal amount, String currency) {
@@ -20,7 +20,7 @@ public record Money(BigDecimal amount, String currency) {
     }
 
     static boolean isCurrency(String text) {
-        return text != null && CURRENCY.matcher(text).matches();
+        return text != null && CURRENCY_CODE.matcher(text).matches();
     }
 
     /**

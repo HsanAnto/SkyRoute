@@ -33,7 +33,7 @@ public class QuotaGauges implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(QuotaGauges.class);
 
     private final Supplier<Map<QuotaLimit, Long>> counters;
-    private volatile Map<QuotaLimit, Long> used = Map.of();
+    private volatile Map<QuotaLimit, Long> lastRead = Map.of();
     private volatile ScheduledExecutorService schedule;
 
     /** @param counters reads the calls counted now against each limit of the provider */
@@ -45,7 +45,7 @@ public class QuotaGauges implements SmartLifecycle {
         cutOffs.put(QuotaLimit.DAY, profile.dayCutOff());
         cutOffs.put(QuotaLimit.FAILED, profile.failedCutOff());
         cutOffs.forEach((limit, cutOff) -> cutOff.ifPresent(value -> {
-            register(meters, USED, "Calls counted against a limit", profile, limit, () -> used(limit));
+            register(meters, USED, "Calls counted against a limit", profile, limit, () -> callsCounted(limit));
             register(meters, CUT_OFF, "Calls a limit allows", profile, limit, () -> value);
         }));
     }
@@ -65,18 +65,18 @@ public class QuotaGauges implements SmartLifecycle {
                 .register(meters);
     }
 
-    private double used(QuotaLimit limit) {
-        Long calls = used.get(limit);
+    private double callsCounted(QuotaLimit limit) {
+        Long calls = lastRead.get(limit);
         return calls == null ? Double.NaN : calls;
     }
 
     void refresh() {
         try {
-            used = counters.get();
+            lastRead = counters.get();
         } catch (StoreUnavailableException e) {
-            used = Map.of(); // already logged and counted by the Redis adapter
+            lastRead = Map.of(); // already logged and counted by the Redis adapter
         } catch (RuntimeException e) {
-            used = Map.of();
+            lastRead = Map.of();
             log.warn("Quota counters not readable", e); // thrown further, it would end the schedule
         }
     }

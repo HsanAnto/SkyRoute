@@ -1,35 +1,56 @@
-# Integration Test Instructions - phase 0 (u1-walking-skeleton)
+# Integration Test Instructions - phase 1 (U1 to U4)
 
-Strategy: Standard. Key boundaries of the walking skeleton: browser to gateway, gateway to `search-service`, `search-service` to `provider-ignav`, `provider-ignav` to its WireMock Ignav stand-in, and every service to the OpenTelemetry Collector and Jaeger.
+Strategy: Standard. Boundaries of phase 1: browser to gateway, gateway to `search-service`, `search-service` to Redis and to `provider-ignav`, `provider-ignav` to Ignav (always its WireMock stand-in in tests), and every service to the OpenTelemetry Collector.
 
-## In-process boundary tests (run by each `mvnw verify`)
+Unit tests and their commands are in `unit-test-instructions.md` of each Unit; the choices behind them are in its `code-generation-plan.md` and the results in its `code-summary.md`.
 
-| Boundary | Test | Stand-in |
+## Boundary tests inside each build
+
+Run by each `mvnw verify` and by `npm --prefix frontend run test:coverage`.
+
+| Boundary | Tests | Stand-in |
 | --- | --- | --- |
-| Gateway to `search-service` (routing, CORS, correlation ID, 504 and 503 Problem answers) | `GatewayRoutingIntegrationTest`, `GatewayUnreachableIntegrationTest` | WireMock |
-| `search-service` to `provider-ignav` (3 s budget, 503 `no-provider-available`) | `IgnavProviderClientTest` and the controller tests | WireMock |
-| `provider-ignav` to Ignav (2 s budget, mapping to the common model) | client and controller tests | WireMock |
-| Public and internal contracts | `OpenApiContractTest` in each service | `contracts/openapi/*.yaml` |
+| Gateway to `search-service` | `GatewayRoutingIntegrationTest`, `GatewaySearchRoutesIntegrationTest`, `GatewayUnreachableIntegrationTest`, `MetricsExportTest` | WireMock |
+| `search-service` to Redis | `RedisClientTest`, `RedisQuotaAdapterTest`, `RedisStoredResultsAdapterTest`, `RedisBookingLinksAdapterTest` | Real Redis (Testcontainers) |
+| `search-service` to `provider-ignav` | `IgnavProviderClientTest`, `BookingLinkIntegrationTest`, `WholeServiceTest` | WireMock, real Redis |
+| `provider-ignav` to Ignav | `IgnavClientTest`, `StandInAnswersTest` | WireMock, with the same answers as Compose, checked against Ignav's published specification |
+| Contracts | `OpenApiContractTest` in each service; example answers of the frontend tests | `contracts/openapi/*.yaml` |
+| Frontend to the API | `api-client.spec.ts` and the page services | Angular's HTTP test client, in jsdom |
 
-No phase 0 test needs a database or cache container. Testcontainers joins with the first service that has one.
+## Whole stack
 
-## Whole-stack test
+`bash scripts/verify.sh`, with Docker running. It checks that real calls are off, the chain of time limits, the memory limits, start-up within budget, airport suggestions, a search, its trace, the stored answer, offer details, booking links, a Redis restart and a stopped adapter. `VERIFY_SKIP_PREPARE=1` skips the image build.
 
-`bash scripts/verify.sh` (needs Docker running). It:
+On GitHub, `e2e.yml` runs the same script on an empty machine, which is the cold start. For a cold start locally, first run `docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down`. It removes the containers and with them the traces in Jaeger; the volumes stay.
 
-1. Checks that every container has a memory limit and that the limits sum under 8,192 MB.
-2. Builds the images (not timed), starts the core profile and waits for health (budget 180 s), then the `apps` and `observability` profiles (budget 300 s), naming any container that is not healthy in time.
-3. Sends the stub search through the gateway and expects `200` with two `stub_` offers and the correlation ID echoed.
-4. Finds the trace in Jaeger by `correlation.id` through the `/api/v3` API, with spans from `api-gateway`, `search-service` and `provider-ignav`.
-5. Stops `provider-ignav`, expects `503 /problems/no-provider-available` with the correlation ID, and starts it again.
-6. Prints container memory use.
+## Browser tests
 
-`VERIFY_SKIP_PREPARE=1` skips the image build on a warm machine. For a cold start, first run `docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down`.
+With the stack running:
 
-## Latency
+- `npm --prefix frontend run e2e:check-start`: the tests refuse to start when real calls are on.
+- `npm --prefix frontend run e2e`: Chromium and Firefox, axe, 320 px, and two measurements that run alone at the end.
 
-`bash scripts/measure-search.sh` sends 100 sequential stub searches through the gateway on the warm stack (first call excluded) and prints p50 and p95. Target: p95 under 1 s. Local only, not in CI.
+## Speed and load
+
+`bash scripts/measure-search.sh`, with the stack running and nothing else using it. It deletes stored results, so never run it together with the browser tests. Local only, not in CI; k6 arrives in phase 2 (U7).
+
+## Containers and packages
+
+- `docker build -t skyroute/frontend:check frontend`, then `bash frontend/scripts/check-container.sh skyroute/frontend:check`.
+- Trivy on each image: `docker run --rm -v //var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed skyroute/<image>:local`.
+
+## Expected coverage
+
+At least 70% of the lines of each service and of the frontend, 80% of each `domain` package and of the frontend's search rules, address and formats, and 80% of the whole project.
+
+## By hand, at each phase review
+
+| Check | How |
+| --- | --- |
+| Screen reader | NVDA on the search and results pages: each announcement in "Accessibility" of U4's `functional-spec.md` is heard once |
+| Zoom | 200% in the browser: neither page scrolls sideways |
+| Grayscale | Windows color filter: errors, notices and disabled buttons still read as words |
 
 ## Test data
 
-The fixed stub search BOG to MAD (one adult, ECONOMY, USD); WireMock mappings under `infra/docker-compose/wiremock/`. No real provider is ever called.
+BOG to MAD (two offers), BOG to GRU (200 offers) and BOG to EZE (none), one adult, ECONOMY, USD. Answers of the stand-in are in `infra/docker-compose/wiremock/ignav/`. No test calls Ignav or opens its site.
