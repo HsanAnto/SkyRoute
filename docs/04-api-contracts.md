@@ -149,8 +149,8 @@ Every adapter (`provider-*` and `skyroute-air`) exposes:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. Called by `search-service` with a 4 s budget |
-| POST | `/internal/v1/offers/booking-link` | For adapters whose offers have a `bookingToken` and no link: looks up the link of one offer with at most one provider call. Called by `search-service` with a 3.5 s budget |
+| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. An error answer carries `realCall: true` when a request was sent to the real provider. Called by `search-service` with a budget of 12.3 s for Ignav |
+| POST | `/internal/v1/offers/booking-link` | For adapters whose offers have a `bookingToken` and no link: looks up the link of one offer with at most one provider call. Called by `search-service` with a budget of 6.3 s for Ignav |
 | GET | `/internal/v1/offers/{providerOfferId}` | Re-checks price and availability |
 | POST | `/internal/v1/holds` | `DIRECT` providers only: holds every seat of a booking, all or nothing. Idempotent by booking ID |
 | DELETE | `/internal/v1/holds/{holdId}` | Releases the hold (compensation). Idempotent; releasing a released or expired hold answers `204` |

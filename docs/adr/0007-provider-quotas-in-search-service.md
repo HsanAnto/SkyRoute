@@ -1,7 +1,7 @@
 # ADR 0007 - Provider quotas enforced in search-service
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment" and "Addition")
+**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment", "Addition" and "Second amendment")
 
 ## Context
 The real providers have small free allowances: Ignav gives 1,000 requests in total (a one-time allowance, not monthly) and SerpApi 250 searches per month. The project spends nothing on providers, so each real provider also needs a daily cap. A provider skipped for quota must still appear in the search answer as `SKIPPED_QUOTA`, and only successful real calls may count: cache hits and WireMock answers must not use the allowance.
@@ -22,6 +22,17 @@ This replaces "counts a call only when it was real and successful" above.
 
 ## Addition (2026-12-22, u3-provider-ignav)
 Ignav gives the booking link of an offer in a separate request that uses the same allowance. A link lookup therefore reserves and settles in the same counters as a search, and it is made only when a traveler asks for the link. One step in Redis gives the lookup of an offer to one request, so many requests at once use one call. A link already looked up is given also when a limit was reached.
+
+## Second amendment (2026-12-22, after the phase 1 demo)
+Two of the first four real calls reached our time limit. They were given back, although Ignav may have charged them, so the counter could show more allowance than was left. The rule is now whether the request was **sent**, not whether it succeeded:
+
+- **Counts**: every real call that was sent, whatever came back: an offer, an error status, an offer the provider no longer knows, a timeout or a lost connection.
+- **Given back**: a call that never reached the provider (connection refused, unknown address, connect timeout) and a simulated one.
+- **Unknown**: when `search-service` loses the answer of the adapter, it cannot know whether the call was sent, so the call stays counted. This is true for simulated calls too, which can use up a little of the counter but never lose count of a real one.
+
+The adapter says `realCall: true` in its `502` and `410` answers when a real call was sent. The limit of 30 failed calls a day now stops only calls that did not use the allowance; the daily cap covers the others. This replaces "Settle" and "Failed calls" of the first amendment.
+
+Alternative rejected: giving back error statuses such as 429 or 500, which Ignav may not charge. Ignav does not say so, and counting too much is safer than counting too little.
 
 ## Consequences
 - Positive: one place decides which providers are called, so a skip costs no network call; the provider status in the search answer and the quota metrics read the same counters.

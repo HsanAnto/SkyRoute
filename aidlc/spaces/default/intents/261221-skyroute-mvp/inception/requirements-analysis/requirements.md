@@ -58,7 +58,7 @@ Then the list shows "No airports match 'zzzz'"
 ### FR3 Flight search (phases 1 and 2)
 
 - **FR3.1** `POST /api/v1/searches` shall validate the request and answer `400` Problem Details naming each invalid field when: origin or destination is not a known IATA code; origin equals destination; departure date is in the past or more than 330 days ahead; return date is before departure date; passengers are outside the rules in FR3.7; cabin is not one of `ECONOMY`, `PREMIUM_ECONOMY`, `BUSINESS`, `FIRST`; currency is not one of `USD`, `EUR`, `COP`. (F1-1, RA-Q5, RA-Q6)
-- **FR3.2** The search shall query every active provider in parallel with a 4-second timeout per provider (corrected in U3), one retry on a transient error, and a circuit breaker per provider; the total response time is bounded by the slowest provider's timeout. (F2-3, `docs/05`)
+- **FR3.2** The search shall query every active provider in parallel with a timeout of 12.3 seconds for Ignav and 4 seconds for each other provider (corrected 2026-12-22), one retry on a transient error, and a circuit breaker per provider; the total response time is bounded by the slowest provider's timeout. (F2-3, `docs/05`)
 - **FR3.3** The response shall carry `status` `COMPLETE` when every active provider answered and `PARTIAL` when at least one failed or was skipped, plus one entry per provider with its status (`OK`, `TIMEOUT`, `ERROR`, `CIRCUIT_OPEN`, `SKIPPED_QUOTA`), offer count, whether it came from cache, and latency. (`docs/04`, F2-9)
 - **FR3.4** When at least one provider answers, its offers shall be returned even if others failed. When no provider answers, the response shall be a `503` Problem Details that says no provider could be reached. (protected partial-results behavior, intent statement)
 - **FR3.5** Results shall be cached per provider and search parameters for 30 minutes (Ignav, SerpApi); SkyRoute Air results are never cached. Cache TTLs are configuration, not code. (F1-4, `docs/03`)
@@ -70,7 +70,7 @@ Acceptance (FR3.4):
 Given three providers are active and SkyRoute Air answers with an error
 When the traveler searches BOG to MAD
 Then the response has status PARTIAL, SkyRoute Air status ERROR, and offers from Ignav and SerpApi
-And the response arrives within 3.5 seconds
+And the response arrives within the gateway's 13.5 seconds
 
 Given every provider times out
 When the traveler searches
@@ -83,7 +83,7 @@ Then the response is 503 with a Problem Details body and the page shows "We coul
 - **FR4.2** Ignav real calls shall be counted against a lifetime total; at 90% of the configured total (default 1,000) the provider is skipped with status `SKIPPED_QUOTA` until the setting is raised. (RA-Q7, FE-Q2)
 - **FR4.3** SerpApi real calls shall be counted per calendar month (UTC); at 90% of the configured monthly limit (default 250) the provider is skipped with `SKIPPED_QUOTA` until the next month. (F2-2, `docs/03`)
 - **FR4.4** Each real provider shall have a configurable daily cap on real calls (UTC day); when reached, the provider is skipped with `SKIPPED_QUOTA` until the next day. (RA-Q7)
-- **FR4.5** Only successful real calls count against quotas; cache hits and WireMock calls never count. (`docs/03`)
+- **FR4.5** Every real call that was sent counts against the quotas, also when it times out or fails; a call that never reached the provider, cache hits and WireMock calls never count. (`docs/03`, ADR 0007; corrected 2026-12-22, after the phase 1 demo)
 - **FR4.6** "Book on..." shall use the booking link returned with the search results when there is one. Otherwise the link is asked for once, when the traveler presses, under the provider's quota. (RA-Q7; corrected in U3)
 
 Acceptance (FR4.2):
@@ -204,7 +204,7 @@ Then no booking.confirmed event exists in the outbox or on the topic
 
 | ID | Requirement | Pass/fail check |
 | --- | --- | --- |
-| NFR1 | Search across the 3 MVP providers answers in under 5 s at p95, also with one provider failing | k6 run in phase 2 against the Compose stack with SkyRoute Air chaos at 100% errors; p95 < 5 s (WireMock with realistic latency for real providers) |
+| NFR1 | Search across the 3 MVP providers answers at p95 in under 5 s one way and under 10 s round trip, also with one provider failing (corrected 2026-12-22: a real round trip takes Ignav about 7.6 s) | k6 run in phase 2 against the Compose stack with SkyRoute Air chaos at 100% errors; p95 < 5 s one way and < 10 s round trip, with WireMock answering Ignav in about 3.6 s one way and 7.6 s round trip |
 | NFR2 | A fully cached search answers in under 300 ms at p95 | k6 run with warm cache; p95 < 300 ms |
 | NFR3 | A seat hold answers in under 500 ms at p95 | k6 run in phase 3; p95 < 500 ms |
 | NFR4 | An outage of any single provider does not prevent searching | Chaos mode and WireMock fault tests: search returns `PARTIAL` with the other providers' offers |

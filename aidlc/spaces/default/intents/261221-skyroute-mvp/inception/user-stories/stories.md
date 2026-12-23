@@ -6,14 +6,14 @@ Priorities: **Must**, **Could** (trim candidate, owner decides at a phase review
 
 ## Settled defaults (from answers Q3 to Q5 and the requirements review)
 
-- **D1 Search deadline**: a search answers inside the gateway's 5 s; each provider has a 4 s budget (corrected in U3); its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout. (Q3, review R-01)
+- **D1 Search deadline**: a search answers inside the gateway's 13.5 s; Ignav has a 12.3 s budget and each other provider 4 s (corrected 2026-12-22); its single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout. (Q3, review R-01)
 - **D2 Payment edge cases**: a payment timeout keeps the booking in `PAYMENT_PENDING` and a retry with the same `Idempotency-Key` never charges twice; a payment started before the hold expired may finish within a 30 s grace; if a seat was taken by someone else in that window, the booking moves to `EXPIRED` and the payment is marked refunded; cancelling is not possible while a payment is in progress. (Q4, review R-02)
 - **D3 Passenger ages**: adult 12 or older, child 2 to 11, infant under 2, measured on the date of the last flight in the booking. (Q5, review R-03)
 - **D4 All providers skipped for quota**: the search answers `200` with status `PARTIAL`, no offers, and every provider `SKIPPED_QUOTA`; the page says "Flight sites are paused to protect free usage limits. Try again tomorrow." (review R-04)
 - **D5 Events on decline**: a declined attempt that returns a booking to `SEAT_HELD` publishes no event; `booking.seat-held` is published only on the first entry into `SEAT_HELD`. (review R-05)
 - **D6 SkyRoute Air at hold time**: SkyRoute Air prices in USD and is converted like any provider; when the price changed since the search, the hold answers with the new total and the traveler confirms it before paying; when a seat is gone, the answer is the normal conflict. (review R-06)
-- **D7 Cache and load tests**: the cache key holds provider, origin, destination, dates, passenger counts, cabin and currency; a fully cached search is one where every cacheable provider is served from cache and SkyRoute Air answers live; for k6, WireMock answers Ignav in 800 to 1,500 ms and SerpApi in 1,000 to 2,000 ms. (review R-07)
-- **D8 Small UI rules**: results show 20 cards, then "Show more" adds 20; "Still waiting for some sites..." appears after 2 s of loading (the 4 s deadline makes 5 s unreachable); the contact email must contain one "@" and a domain with a dot; passwords follow Keycloak's default policy of at least 8 characters. (review R-08)
+- **D7 Cache and load tests**: the cache key holds provider, origin, destination, dates, passenger counts, cabin and currency; a fully cached search is one where every cacheable provider is served from cache and SkyRoute Air answers live; for k6, WireMock answers Ignav in about 3.6 s one way and 7.6 s round trip (corrected 2026-12-22) and SerpApi in 1,000 to 2,000 ms. (review R-07)
+- **D8 Small UI rules**: results show 20 cards, then "Show more" adds 20; "Still waiting for some sites..." appears after 2 s of loading; the contact email must contain one "@" and a domain with a dot; passwords follow Keycloak's default policy of at least 8 characters. (review R-08)
 
 ---
 
@@ -131,19 +131,19 @@ Priority: Must. Depends on: US2.2. Traces: FR3.5, NFR2.
 As Lucia (P1), I want one search to ask Ignav, SerpApi and SkyRoute Air together, so that I see more options without more waiting.
 Priority: Must. Depends on: US2.3. Traces: FR3.2, FR8.1.
 
-- **AC3.1.1** Given the three providers are active, when I search BOG to MAD, then results include offers from all three and the answer arrives within 4 s.
+- **AC3.1.1** Given the three providers are active, when I search BOG to MAD, then results include offers from all three and the answer arrives within the gateway's 13.5 s.
 - **AC3.1.2** Given SkyRoute Air, when I search between two of its 15 airports, then it returns flights from its generated schedule priced by base fare x load factor x advance-purchase factor.
-- **AC3.1.3** Given a provider fails fast with a server error, when the search runs, then it is retried once within its 4 s budget; a provider that times out is not retried (D1).
+- **AC3.1.3** Given a provider fails fast with a server error, when the search runs, then it is retried once within its budget; a provider that times out is not retried (D1).
 
 ### US3.2 Keep searching when a provider fails
 As Lucia (P1), I want results even when a site is down or slow, so that one failure never leaves me with nothing.
 Priority: Must (protected). Depends on: US3.1. Traces: FR3.3, FR3.4, FR6.8, NFR1, NFR4.
 
 - **AC3.2.1** Given SkyRoute Air returns errors, when I search, then the answer has status `PARTIAL`, SkyRoute Air `ERROR`, and offers from Ignav and SerpApi.
-- **AC3.2.2** Given a provider takes longer than 4 s, when I search, then it is marked `TIMEOUT` and the others' offers arrive within the gateway's 5 s.
+- **AC3.2.2** Given a provider takes longer than its budget, when I search, then it is marked `TIMEOUT` and the others' offers arrive within the gateway's 13.5 s.
 - **AC3.2.3** Given a provider failed repeatedly, when its circuit breaker opens, then later searches mark it `CIRCUIT_OPEN` without waiting for it.
 - **AC3.2.4** Given every provider fails, when I search, then the API answers `503` with Problem Details and the page says "We could not reach any flight site right now." with "Try again".
-- **AC3.2.5** Given WireMock latencies from D7 and SkyRoute Air chaos at 100% errors, when k6 runs searches, then p95 is under 5 s.
+- **AC3.2.5** Given WireMock latencies from D7 and SkyRoute Air chaos at 100% errors, when k6 runs searches, then p95 is under 5 s one way and under 10 s round trip.
 
 ### US3.3 See each flight once with every site's price
 As Lucia (P1), I want the same flight from several sites grouped on one card, so that I see the best price and where else it is sold.
@@ -206,7 +206,7 @@ As Sam (P3), I want to add latency and errors to SkyRoute Air through settings, 
 Priority: Must (protected). Depends on: US3.1. Traces: FR8.3.
 
 - **AC3.10.1** Given chaos error rate 100%, when I search, then SkyRoute Air shows `ERROR` and the other providers' offers still show.
-- **AC3.10.2** Given chaos latency of 5 s, when I search, then SkyRoute Air shows "timed out" and the search answers within 4 s.
+- **AC3.10.2** Given chaos latency of 5 s, when I search, then SkyRoute Air shows "timed out" and the search waits for it no longer than its 4 s budget.
 - **AC3.10.3** Given chaos settings at 0, when I search, then SkyRoute Air behaves normally.
 
 ### US3.11 Watch provider health in numbers

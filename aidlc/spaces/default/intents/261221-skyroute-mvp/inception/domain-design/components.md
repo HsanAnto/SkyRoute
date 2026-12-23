@@ -66,10 +66,10 @@ components:
       Validates the search request (airports, dates up to 330 days ahead, passenger rules, cabin,
       currency USD, EUR or COP). Before calling a provider it checks that provider's lifetime,
       monthly and daily quota counters and skips it with SKIPPED_QUOTA at 90 percent or at the
-      daily cap. Calls active providers in parallel with a 4 s budget each and one retry only
-      after a fast failure, inside the gateway's 5 s; a circuit breaker per provider.
+      daily cap. Calls active providers in parallel (12.3 s for Ignav, 4 s for each other) with one retry only
+      after a fast failure, inside the gateway's 13.5 s; a circuit breaker per provider.
       Serves Ignav and SerpApi from a 30-minute cache keyed by provider, route, dates, passenger
-      counts, cabin and currency; never caches SkyRoute Air. Counts only successful real calls.
+      counts, cabin and currency; never caches SkyRoute Air. Counts every real call that was sent.
       Converts prices to the requested currency with the fixed rates and marks them approximate,
       groups offers by itinerary fingerprint, tags Cheapest, Fastest and Best, sorts
       deterministically, and answers COMPLETE, PARTIAL or 503 when no provider answered.

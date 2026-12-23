@@ -62,10 +62,10 @@ An in-house service that behaves like an airline reservation system:
 | Ignav quota | Lifetime counter; at 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
 | SerpApi quota | Monthly counter (UTC); at 90% of the configured monthly limit (default 250) SerpApi is skipped until the next month |
 | Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day (default 30 for Ignav) |
-| Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav); when reached the provider is skipped until the next day, because a call that failed here may still have used the allowance |
+| Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav); when reached the provider is skipped until the next day, which protects a provider that keeps failing. A call that was sent counts in the other limits too |
 
-- Only successful real calls count. Cache hits and WireMock calls never count: each adapter answer says whether the call was real.
-- `search-service` **reserves** a call before making it: one step in Redis checks every limit and counts the call, so searches at the same time cannot pass a limit together ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)). Afterwards it **settles** the reservation: a successful real call stays counted; a simulated call and one that never reached the adapter are given back; a failed call is given back and counted as failed. When the outcome is unknown the call stays counted.
+- Every real call that was sent counts, also when it times out or the provider answers an error. Cache hits and WireMock calls never count: each adapter answer says whether a real call was sent.
+- `search-service` **reserves** a call before making it: one step in Redis checks every limit and counts the call, so searches at the same time cannot pass a limit together ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)). Afterwards it **settles** the reservation: a real call that was sent stays counted, whatever came back; a call that never reached the provider (for example, connection refused) and a simulated one are given back, and count as failed when they failed at the adapter. When nobody can say whether it was sent, the call stays counted.
 - Searches and booking-link lookups share the counters. At a limit a lookup answers `503 /problems/provider-paused`; a link already looked up is still given.
 - When Redis cannot be reached no provider is called, because its allowance cannot be checked.
 - A skipped provider appears in the answer with status `SKIPPED_QUOTA`.

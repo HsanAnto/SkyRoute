@@ -13,7 +13,7 @@ A booking link costs one call of the free allowance. People press a button twice
 - `take-claim.lua` looks for the link and for a claim, and creates the claim when neither exists. Redis runs one script at a time, so exactly one press gets it.
 - The holder takes a call place, reserves, calls the adapter, and finishes with `finish-claim.lua`: it stores the link with the expiry of its search and removes the claim, or leaves a state that says what went wrong.
 - The other presses look every 100 ms and answer the same as the holder.
-- A running claim ends by itself after the time limit of the lookup plus 2.5 s (6 s by default), so a holder that dies does not block the offer. An ended one stays for 5 s, so that the waiting presses can read it.
+- A running claim ends by itself after the time limit of the lookup plus 2.5 s (8.8 s by default), so a holder that dies does not block the offer. An ended one stays for 5 s, so that the waiting presses can read it.
 - Each stored search has a `storingId`. Links and claims carry it, so a slow holder cannot write a link into a newer search.
 - The claim protects one call per offer. The quota reservation is still what protects the allowance.
 

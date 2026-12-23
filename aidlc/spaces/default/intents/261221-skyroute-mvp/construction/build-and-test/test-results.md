@@ -2,7 +2,7 @@
 
 Run on 2026-12-22 on the owner's Windows 11 machine, on `main` at `4745e94`, with real Ignav calls off except for the demo. Commands come from `build-instructions.md`, `integration-test-instructions.md` and each Unit's `unit-test-instructions.md`.
 
-**Result: every command passed. One target is not met (F-1).** The three checks by hand passed later the same day (F-2), and a second round of real calls showed that our time limits are too short for Ignav.
+**Result: every command passed, and every target is met since the fix of F-1 was merged.** The three checks by hand passed later the same day (F-2), and a second round of real calls showed that our time limits are too short for Ignav.
 
 ## Build
 
@@ -138,7 +138,7 @@ In `build-and-test-summary.md`.
 
 No command failed. These targets keep the stage from passing.
 
-### F-1. Six SonarCloud issues of severity Blocker (NFR12.2 of U1 to U3, NFR12.3 of U4): Not Met
+### F-1. Six SonarCloud issues of severity Blocker (NFR12.2 of U1 to U3, NFR12.3 of U4): solved
 
 The requirement says "no blocking SonarCloud issues". The gate, which is what CI enforces, looks at ratings and lets them through. None is a bug.
 
@@ -150,7 +150,7 @@ The requirement says "no blocking SonarCloud issues". The gate, which is what CI
 
 Root cause: generated code and tests, so it is not repaired in this stage. The two tests do fail when they should (one through its request helper, the other through the file it writes), but the assertion is not written in them.
 
-Fix: the owner asked for it on 2026-12-22. The four private fields are renamed and the two assertions written on `fix/sonar-blocker-issues`. The target stays Not Met until that branch is merged and SonarCloud shows no Blocker issue on `main`.
+Fix: the owner asked for it on 2026-12-22. The four private fields are renamed and the two assertions written on `fix/sonar-blocker-issues`. Merged as pull request 21; SonarCloud shows no open Blocker issue on `main` at `9c7134a`.
 
 ### F-2. Three checks by hand (NFR14.3, NFR14.4, NFR14.5): solved
 
@@ -166,4 +166,11 @@ Not a missed target: every limit works as designed. But they do not fit the real
 | Raise the limits now, for example 6 s, 6.3 s and 7.5 s | Probably enough, but a guess | Effort: settings, tests and documents. Risk: may need a second change |
 | Keep 3.7 s and 3.2 s | Nothing changes | Real searches and links keep failing often, and may still use the allowance |
 
-Any final limit above today's also touches: the 5 s target for searches (NFR1), which a slow Ignav may break; the 5 s that a service waits for running requests when it stops; the browser's 10 s, which must stay the longest; and U7, whose deadline for partial results builds on these limits.
+**Decided on 2026-12-22, after the measurement.** Five more real calls took 3.1 s (one way), 7.5 s and 7.6 s (round trips), and 2.9 s and 3.3 s (booking links). The owner approved, on `feat/ignav-time-limits`:
+
+- Limits: 12 s for a search and 6 s for a link in the adapter, 12.3 s and 6.3 s in `search-service`, 13.5 s in the gateway, 15 s in the browser. A service that stops gives its requests 14 s, and Compose waits 20 s.
+- Targets (NFR1): 95% of the searches under 5 s one way and under 10 s round trip; a stored answer stays at 300 ms.
+- A call that was sent counts against the allowance, also when it times out (ADR 0007). Two timed-out calls of this day were given back under the former rule: Ignav received 9 calls and SkyRoute counts 7.
+- Five calls are too few to prove a 95% target. The dashboard "Ignav response times" collects the time of every real search by trip type.
+
+Any final limit above the former ones also touches: the 5 s target for searches (NFR1), which a slow Ignav may break; the 5 s that a service waits for running requests when it stops; the browser's 10 s, which must stay the longest; and U7, whose deadline for partial results builds on these limits.

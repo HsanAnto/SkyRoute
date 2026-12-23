@@ -62,7 +62,7 @@ The MVP uses three providers: Ignav, SerpApi Google Flights and SkyRoute Air. Du
 
 ## Success criteria
 
-- Search across the 3 MVP providers responds in under 5 seconds (p95), even when one provider fails (4 providers once Duffel joins in phase 4).
+- Search across the 3 MVP providers responds in under 5 seconds for one way and under 10 seconds for a round trip (p95), even when one provider fails (4 providers once Duffel joins in phase 4).
 - Zero double bookings of the same seat under concurrent load tests.
 - Test coverage of at least 80% of the domain layer and at least 70% of the whole of every service.
 - The MVP is built at zero spend: no paid provider plan and no cloud resource before phase 5.
