@@ -52,7 +52,12 @@ import tools.jackson.databind.JsonNode;
 /**
  * Calls the adapter of one provider over C2, at most 50 calls at once: searches, booking links and live checks
  * together. The address is fixed at start and no answer can lead to another one. A call runs on its own virtual thread
- * and is cancelled when its time is over or when the thread that waits for it is stopped, which closes its connection.
+ * and is cancelled when its time is over or when the thread that waits for it is stopped.
+ *
+ * <p>Each call has a connection of its own, which is closed when the call ends, however it ends. With one client for all
+ * calls that cannot be done at once: closing an answer early only shuts down the sending side, and the socket stays open
+ * until the thread of the client wakes up, up to 3 s later. Only {@link HttpClient#shutdownNow()} wakes it, and it ends
+ * every call of its client.
  */
 public class ProviderClient implements ProviderSearchPort {
 
@@ -77,7 +82,10 @@ public class ProviderClient implements ProviderSearchPort {
     public record Limits(Duration connect, Duration answer) {}
 
     private final String name;
+    private final Limits limits;
+    /** Builds the requests; each call gives it a connection of its own. */
     private final RestClient restClient;
+
     private final ExecutorService executor;
     private final ProviderAnswerReader reader = new ProviderAnswerReader();
     private final Bulkhead places;
@@ -89,6 +97,7 @@ public class ProviderClient implements ProviderSearchPort {
     public ProviderClient(
             Provider provider, RestClient.Builder builder, URI address, Limits limits, ExecutorService executor) {
         this.name = provider.name();
+        this.limits = limits;
         this.executor = executor;
         this.places = Bulkhead.of(
                 name,
@@ -96,15 +105,8 @@ public class ProviderClient implements ProviderSearchPort {
                         .maxConcurrentCalls(MAX_CALLS)
                         .maxWaitDuration(Duration.ZERO)
                         .build());
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(limits.connect())
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build());
-        requestFactory.setReadTimeout(limits.answer());
         this.restClient = builder.clone()
                 .baseUrl(address.toString())
-                .requestFactory(requestFactory)
                 .observationConvention(new CallObservation())
                 .requestInterceptor((request, body, execution) -> {
                     String correlationId = MDC.get(CORRELATION_LOG_KEY);
@@ -114,6 +116,20 @@ public class ProviderClient implements ProviderSearchPort {
                     return withoutTheAddress(() -> execution.execute(request, body));
                 })
                 .build();
+    }
+
+    private HttpClient newConnection() {
+        return HttpClient.newBuilder()
+                .connectTimeout(limits.connect())
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    private RestClient over(HttpClient connection) {
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(connection);
+        requestFactory.setReadTimeout(limits.answer());
+        return restClient.mutate().requestFactory(requestFactory).build();
     }
 
     @Override
@@ -150,8 +166,7 @@ public class ProviderClient implements ProviderSearchPort {
                 String providerOfferId, Passengers passengers, CallAuthorization authorization, Duration limit) {
             // The template writes the ID as one part of the path, whatever it holds.
             return call(
-                    restClient
-                            .get()
+                    client -> client.get()
                             .uri(
                                     LIVE_PATH,
                                     providerOfferId,
@@ -172,12 +187,15 @@ public class ProviderClient implements ProviderSearchPort {
         }
     }
 
-    private RestClient.RequestHeadersSpec<?> post(String path, Object body) {
-        return restClient
-                .post()
-                .uri(path)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body);
+    /** Prepares a request on the connection of its call. */
+    @FunctionalInterface
+    private interface Request {
+        RestClient.RequestHeadersSpec<?> on(RestClient client);
+    }
+
+    private static Request post(String path, Object body) {
+        return client ->
+                client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     /** Turns an answer into a result. */
@@ -186,25 +204,36 @@ public class ProviderClient implements ProviderSearchPort {
         T read(ClientHttpResponse response, InputStream body) throws IOException;
     }
 
-    @SuppressWarnings("java:S2221") // every failure of a call must become an answer, so that it is settled
     private <T> T call(
-            RestClient.RequestHeadersSpec<?> request,
+            Request request,
             CallAuthorization authorization,
             Duration limit,
             Reader<T> read,
             Function<ProviderAnswer, T> onFailure) {
         Objects.requireNonNull(authorization, "authorization");
         AtomicInteger status = new AtomicInteger(); // 0 until a status arrives
-        Future<T> call =
-                executor.submit(() -> request.accept(MediaType.APPLICATION_JSON).exchange((sent, response) -> {
-                    status.set(response.getStatusCode().value());
-                    return withoutTheAddress(() -> {
-                        // Closing the body here ends the connection, so the rest of a too large answer is not read.
-                        try (InputStream answer = response.getBody()) {
-                            return read.read(response, answer);
-                        }
-                    });
-                }));
+        HttpClient connection = newConnection();
+        try {
+            Future<T> call = executor.submit(() -> request.on(over(connection))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .exchange((sent, response) -> {
+                        status.set(response.getStatusCode().value());
+                        return withoutTheAddress(() -> {
+                            // Closed here, because RestClient would first read the rest of a too large answer.
+                            try (InputStream answer = response.getBody()) {
+                                return read.read(response, answer);
+                            }
+                        });
+                    }));
+            return resultOf(call, limit, onFailure, status);
+        } finally {
+            connection.shutdownNow();
+        }
+    }
+
+    @SuppressWarnings("java:S2221") // every failure of a call must become an answer, so that it is settled
+    private <T> T resultOf(
+            Future<T> call, Duration limit, Function<ProviderAnswer, T> onFailure, AtomicInteger status) {
         try {
             return TimeLimiter.of(
                             TimeLimiterConfig.custom().timeoutDuration(limit).build())
