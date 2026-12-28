@@ -4,8 +4,8 @@
 #   docker compose --profile apps up -d                               core + WireMock stand-ins, services, frontend
 #   docker compose --profile apps --profile observability up -d       everything
 #
-# Every image is pinned, every container has a memory limit (sum 5,824 MB, checked under 8,192 MB by
-# scripts/verify.sh; 6,080 MB while a load test runs), and every published port is bound to 127.0.0.1. Values come from
+# Every image is pinned, every container has a memory limit (sum 6,336 MB, checked under 8,192 MB by
+# scripts/verify.sh; 6,592 MB while a load test runs), and every published port is bound to 127.0.0.1. Values come from
 # .env when present (copy .env.example); the defaults below are local-only.
 #
 # scripts/load-test.sh runs this file a second time as another project, with its own network, volumes and settings file.
@@ -128,11 +128,12 @@ services:
       - --logged-response-body-size-limit
       - "1024"
     environment:
-      JAVA_OPTS: -XX:MaxRAMPercentage=75
+      # A fixed heap, not a share of the container: a share would grow with the limit and use up the room again.
+      JAVA_OPTS: -Xmx288m
     volumes:
       - ./wiremock/ignav/mappings:/home/wiremock/mappings:ro
       - ./wiremock/ignav/__files:/home/wiremock/__files:ro
-    mem_limit: 384m
+    mem_limit: 512m
     restart: unless-stopped
     healthcheck:
       test:
@@ -193,11 +194,11 @@ services:
       - --logged-response-body-size-limit
       - "1024"
     environment:
-      JAVA_OPTS: -XX:MaxRAMPercentage=75
+      JAVA_OPTS: -Xmx288m
     volumes:
       - ./wiremock/serpapi/mappings:/home/wiremock/mappings:ro
       - ./wiremock/serpapi/__files:/home/wiremock/__files:ro
-    mem_limit: 384m
+    mem_limit: 448m
     restart: unless-stopped
     healthcheck:
       test:
@@ -225,11 +226,11 @@ services:
       - --logged-response-body-size-limit
       - "1024"
     environment:
-      JAVA_OPTS: -XX:MaxRAMPercentage=75
+      JAVA_OPTS: -Xmx288m
     volumes:
       - ./wiremock/skyroute-air/mappings:/home/wiremock/mappings:ro
       - ./wiremock/skyroute-air/__files:/home/wiremock/__files:ro
-    mem_limit: 384m
+    mem_limit: 448m
     restart: unless-stopped
     healthcheck:
       test:
@@ -284,7 +285,7 @@ services:
         condition: service_healthy
       skyroute-air-wiremock:
         condition: service_healthy
-    mem_limit: 704m
+    mem_limit: 832m
     stop_grace_period: 20s
     restart: unless-stopped
     healthcheck:
@@ -425,7 +426,7 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
-    mem_limit: 256m
+    mem_limit: 384m
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]

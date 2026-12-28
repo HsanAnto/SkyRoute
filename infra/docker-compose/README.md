@@ -137,21 +137,26 @@ counters, which have none.
 | Redis | 128 MB |
 | Keycloak | 768 MB |
 | Mailpit | 64 MB |
-| WireMock stand-ins of Ignav, SerpApi and SkyRoute Air | 384 MB each |
+| WireMock stand-in of Ignav | 512 MB (heap 288 MB) |
+| WireMock stand-ins of SerpApi and SkyRoute Air | 448 MB each (heap 288 MB) |
 | api-gateway | 512 MB (heap 384 MB) |
-| search-service | 704 MB (heap 384 MB) |
+| search-service | 832 MB (heap 384 MB) |
 | provider-ignav | 512 MB (heap 256 MB) |
 | frontend | 64 MB |
 | Collector | 256 MB |
 | Jaeger | 512 MB |
 | Prometheus | 384 MB |
-| Grafana | 256 MB |
-| Total | 5,824 MB |
-| k6, only while a load test runs | 256 MB, so 6,080 MB |
+| Grafana | 384 MB |
+| Total | 6,336 MB |
+| k6, only while a load test runs | 256 MB, so 6,592 MB |
 
 `scripts/verify.sh` fails when a container has no limit or the sum reaches 8,192 MB.
 
-`search-service` has the least room: at most 673 of its 704 MB in the load test. Its image sets `MALLOC_ARENA_MAX=2`, which
+The limits of `search-service`, Grafana and the stand-ins leave at least 15% free above the memory their programs were seen
+to need. Grafana and the stand-in of Ignav swapped with their earlier limits of 256 and 384 MB. A new Grafana container still
+reaches its limit while it starts, because it fills the rest with copies of files, which the system takes back when needed;
+its own programs use about 246 MB. The heap of the stand-ins is fixed, because a share of the container would grow with
+its limit. `search-service` needed at most 679 MB in the load test. Its image sets `MALLOC_ARENA_MAX=2`, which
 keeps the memory of the C library small; keep it when you change the image.
 
 ## Timeouts (total time, connect included)

@@ -105,14 +105,14 @@ Each safety and memory check of the load script was taken out once in a copy, 43
 
 ## Known limits
 
-- **`search-service` has 31 MB free, not the 80 MB of the first estimate.** Look at the value again when the complete load test runs after U5 and U6.
+- **Memory limits were raised after the last complete load test**, as the owner decided, to leave at least 15% free: `search-service` 832 MB (it needed 679), Ignav's stand-in 512, the other two 448, Grafana 384. The three stand-ins have a fixed heap of 288 MB. With them, `verify.sh`, `measure-search.sh` and `test-load-test.sh` passed, and the 20 answers of 5 MB took Ignav's stand-in to 394 MB without swap. The complete load test has not run with these limits. Look at the values again after U5 and U6.
 - `scripts/test-load-test.sh` takes 4 to 5 minutes on Windows. Its time on GitHub is unknown and counts in the job's 20 minutes.
 - On this computer (cgroup version 1) earlier swap is seen only when memory and swap together passed the limit by more than 16 MB.
 - 70 rounds without a failure do not prove that a rare failure is impossible.
 - The circuits are kept in memory: a restart closes them, and more copies of the service would each have their own.
 - SerpApi and SkyRoute Air are stand-ins until U5 and U6. The page shows neither the other sites nor the tags until U8.
 - A running Grafana on Docker Desktop for Windows does not notice a new dashboard file. It has to be restarted.
-- Grafana used 234 of its 256 MB after `verify.sh`. This Unit did not change its limit.
+- Grafana and Ignav's stand-in swapped on the normal stack with their earlier limits of 256 and 384 MB. The load test does not measure Grafana. With 384 MB its programs use about 246 MB, but a new container still reaches its limit while it starts, with copies of files, and 8 MB went to swap.
 
 ## Deviations from the plan and design
 

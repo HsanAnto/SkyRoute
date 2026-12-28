@@ -14,7 +14,7 @@ Automated tests never call a provider, and every real Ignav call uses the free a
 - `src/test/resources/ignav/ignav-openapi-trimmed.yaml` is a copy of Ignav's public specification with only the three operations we use, its source and its date.
 - The test `StandInAnswersTest` asks every stub for its answer and validates it against that copy. `IgnavClientTest` validates what we send in the same way.
 - Errors, delays and broken bodies are added by each test in code.
-- In Compose, WireMock keeps no journal of the requests, keeps only the start of each answer for its log, and Java may use 75% of the container's memory.
+- In Compose, WireMock keeps no journal of the requests, keeps only the start of each answer for its log, and Java has a fixed heap of 288 MB.
 
 ## How it is tested
 
@@ -49,3 +49,5 @@ Three rounds of 20 requests at once for an answer of 5.2 MB:
 | 384 MB | The same, and at most 1 KB of each answer kept for the log | 20, 20, 20, using 273 MB |
 
 256 MB is not enough. The infrastructure design foresaw it and allows 384 MB, so the stand-in gets the settings of the last row. The surprise was the log: WireMock copies each answer for it even without a journal, and `--logged-response-body-size-limit` stops that.
+
+In phase 2 the stand-in ran for hours on the normal stack, filled its 384 MB and swapped. It now has 512 MB and a fixed heap of 288 MB, which is what 75% of 384 MB was. With a share of the container, a higher limit would also have meant a larger heap.

@@ -66,9 +66,18 @@
       "Read(./**/*.key)",
       "Read(./**/*.tfvars)",
       "Edit(./**/*.tfvars)",
-      "Bash(cat *.env*)",
-      "Bash(type *.env*)",
-      "Bash(Get-Content *.env*)"
+      "Bash(cat *.env)", "Bash(cat *.env *)", "Bash(cat *.env.*local*)",
+      "Bash(type *.env)", "Bash(type *.env *)", "Bash(type *.env.*local*)",
+      "Bash(Get-Content *.env)", "Bash(Get-Content *.env *)", "Bash(Get-Content *.env.*local*)",
+      "Bash(wc *.env)", "Bash(wc *.env *)", "Bash(wc *.env.*local*)",
+      "Bash(head *.env)", "Bash(head *.env *)", "Bash(head *.env.*local*)",
+      "Bash(tail *.env)", "Bash(tail *.env *)", "Bash(tail *.env.*local*)",
+      "Bash(grep *.env)", "Bash(grep *.env *)", "Bash(grep *.env.*local*)",
+      "Bash(findstr *.env)", "Bash(findstr *.env *)", "Bash(findstr *.env.*local*)",
+      "Bash(more *.env)", "Bash(more *.env *)", "Bash(more *.env.*local*)",
+      "Bash(sed *.env)", "Bash(sed *.env *)", "Bash(sed *.env.*local*)",
+      "Bash(awk *.env)", "Bash(awk *.env *)", "Bash(awk *.env.*local*)",
+      "Bash(Select-String *.env)", "Bash(Select-String *.env *)", "Bash(Select-String *.env.*local*)"
     ]
   },
   "env": {

@@ -21,11 +21,13 @@ Only what this Unit adds or changes is listed. The rest of the local stack stays
 
 | Container | Limit | Heap |
 | --- | --- | --- |
-| `search-service` | 704 MB, up from 512 | 384 MB, up from 224, set in its Dockerfile |
+| `search-service` | 832 MB, up from 512 (704 until the load test) | 384 MB, up from 224, set in its Dockerfile |
 | `api-gateway` | 512 MB, as today | 384 MB, as today |
-| `serpapi-wiremock`, `skyroute-air-wiremock` | 384 MB each | 75% of the container, as Ignav's stand-in |
+| `serpapi-wiremock`, `skyroute-air-wiremock` | 448 MB each | 288 MB, fixed |
+| `ignav-wiremock` | 512 MB, up from 384 | 288 MB, fixed |
+| `grafana` | 384 MB, up from 256 | - |
 | `k6`, only during a load test | 256 MB | - |
-| Whole stack | 5,824 MB; 6,080 MB during a load test | Under 8,192 MB |
+| Whole stack | 6,336 MB; 6,592 MB during a load test | Under 8,192 MB |
 
 ### New and changed settings
 

@@ -91,7 +91,7 @@ Text fallback: the web layer calls the search, the offer details and the link. T
 
 ## For Infrastructure Design
 
-- `search-service`: heap 384 MB, container 704 MB, new settings with defaults, waits for the two stand-ins.
+- `search-service`: heap 384 MB, container 832 MB, new settings with defaults, waits for the two stand-ins.
 - Two WireMock containers without published ports, in the `apps` profile, each with its own files.
 - k6 as a service of the Compose file with a profile of its own, pinned, 256 MB, results in a folder that Git ignores.
 - The network name as a setting; the settings file of the load test.

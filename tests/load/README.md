@@ -132,7 +132,7 @@ All sites simulated, Docker Desktop on Windows 11 with 20 processors, code of ph
 | `api-gateway` | 512 MB | 302 MB | 53 MB | none | 0 |
 | `provider-ignav` | 512 MB | 338 MB | 71 MB | none | 0 |
 
-The complete run before this one, on the same day, met every time target too, but `search-service` filled its 704 MB. The cause was memory that the C library keeps outside the heap. `MALLOC_ARENA_MAX=2` in its image makes that part smaller. 31 MB are still not much: look at this value again after U5 and U6.
+The complete run before this one, on the same day, met every time target too, but `search-service` filled its 704 MB. The cause was memory that the C library keeps outside the heap. `MALLOC_ARENA_MAX=2` in its image makes that part smaller. After these runs the limits were raised, because 31 MB were not much: `search-service` to 832 MB, Ignav's stand-in to 512 MB, the other two to 448 MB and Grafana to 384 MB. Look at these values again after U5 and U6.
 
 ## Files
 

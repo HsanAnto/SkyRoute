@@ -6,7 +6,7 @@ Inputs: `construction/u7-multi-provider-search/nfr-requirements/scalability-requ
 
 | ID | Design |
 | --- | --- |
-| NFR16.1 | `search-service` starts with a heap of 384 MB in a container of 704 MB; `api-gateway` stays. An out-of-memory error ends the service at once, as today, so it shows as a restart |
+| NFR16.1 | `search-service` starts with a heap of 384 MB in a container of 832 MB; `api-gateway` stays. An out-of-memory error ends the service at once, as today, so it shows as a restart |
 | NFR16.2 | The reader of the security design: 2 MB, one offer at a time |
 | NFR16.3 | After the screening, the usable offers of a site are ordered by their price in one currency and the first 200 stay. Unusable offers never take the place of a usable one |
 | NFR16.4 | One counter of 50 places for each site, inside its client. Searches, link lookups and live checks of that site share it; no site can take another's |
@@ -41,11 +41,13 @@ Inputs: `construction/u7-multi-provider-search/nfr-requirements/scalability-requ
 | Containers | Limit |
 | --- | --- |
 | Today | 4,864 MB |
-| `search-service`, from 512 to 704 MB | + 192 MB |
-| Two new stand-ins, at most 384 MB each | + 768 MB |
-| **Always running** | **5,824 MB** |
+| `search-service`, from 512 to 832 MB | + 320 MB |
+| Two new stand-ins, 448 MB each | + 896 MB |
+| Ignav's stand-in, from 384 to 512 MB | + 128 MB |
+| Grafana, from 256 to 384 MB | + 128 MB |
+| **Always running** | **6,336 MB** |
 | k6, only during a load test | + 256 MB |
-| **During a load test** | **6,080 MB of 8,192 MB** |
+| **During a load test** | **6,592 MB of 8,192 MB** |
 
 The new stand-ins keep no journal of requests and no copy of long answers, as Ignav's does. Their limits are lowered if the memory step shows that they need less.
 

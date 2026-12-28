@@ -16,9 +16,9 @@ RUN --mount=type=cache,id=skyroute-search-service-m2,target=/root/.m2 \
     && cp target/search-service-*.jar app.jar
 
 # Runtime stage: pinned JRE base, non-root user, heap capped at 384 MB (NFR16.1).
-# The JVM uses up to about 240 MB more outside the heap, and both must fit in the 704 MB of the container. The memory
+# The JVM uses up to about 240 MB more outside the heap, and both must fit in the 832 MB of the container. The memory
 # allocator of the C library keeps more on top, in pools whose number grows with the processors: with 20 of them the
-# container was full and swapped in the load test. MALLOC_ARENA_MAX=2 keeps that part small.
+# service filled a container of 704 MB in the load test. MALLOC_ARENA_MAX=2 keeps that part small.
 FROM eclipse-temurin:25.0.5.1_2-jre-noble
 RUN groupadd --system --gid 10001 skyroute && useradd --system --uid 10001 --gid skyroute --no-create-home skyroute
 WORKDIR /app

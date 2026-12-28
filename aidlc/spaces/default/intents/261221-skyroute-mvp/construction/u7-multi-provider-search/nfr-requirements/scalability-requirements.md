@@ -4,7 +4,7 @@ Inputs: `construction/u7-multi-provider-search/functional-design/functional-spec
 
 | ID | Requirement | Target | Verification |
 | --- | --- | --- | --- |
-| NFR16.1 | Memory of the two services | `search-service`: heap raised from today's 224 MB to 384 MB, container from 512 MB to 704 MB. `api-gateway`: unchanged, 384 MB in 512 MB. No out-of-memory error and no restart in the complete load test | Settings read by the stack check; heap and container memory measured during the run; container state after it |
+| NFR16.1 | Memory of the two services | `search-service`: heap raised from today's 224 MB to 384 MB, container from 512 MB to 832 MB (704 MB until the load test showed too little room). `api-gateway`: unchanged, 384 MB in 512 MB. No out-of-memory error and no restart in the complete load test | Settings read by the stack check; heap and container memory measured during the run; container state after it |
 | NFR16.2 | Size of one site's answer | At most 2 MB, down from 5 MB; a larger one is abandoned as `ERROR`. An answer is read one offer at a time, so its text and its parsed form are never both held whole | Integration test just over the limit; 200 offers with long booking codes stay under it |
 | NFR16.8 | Largest load on the memory | 20 new searches at once, where all three sites must be `OK`, not from store, with 200 offers each. The answers of the SerpApi and SkyRoute Air stand-ins are 1.8 to 2 MB; the Ignav adapter sends the largest it can produce, and its size is measured. No out-of-memory error and no restart | One step of the complete load test, on the container with its real limits |
 | NFR16.3 | Offers of one site | At most 200 in one answer, so at most 600 in a search; more are cut to the 200 cheapest, logged and counted, also when an adapter forgets to do it | Unit test; load step of NFR2.2 |
@@ -20,12 +20,12 @@ Inputs: `construction/u7-multi-provider-search/functional-design/functional-spec
 | Outside the heap (threads, classes, buffers), measured in phase 1 | up to 240 MB |
 | Heap | 384 MB, the limit of NFR16 |
 | Kept by the memory allocator of the C library, not known to the JVM (found in the load test of 2026-12-28) | about 90 MB with 20 processors; less with `MALLOC_ARENA_MAX=2`, which the image sets |
-| Together, measured in the complete load test with that setting | at most 673 MB, inside a container of 704 MB with 31 MB to spare, without swap. The first estimate, 624 MB, did not count the allocator |
+| Together, measured in the complete load test with that setting | at most 679 MB, in a container that then had 704 MB, without swap. With 832 MB, 153 MB (18%) are free. The first estimate, 624 MB, did not count the allocator |
 | Answers in the worst case (NFR16.8) | 20 searches x 3 sites x 2 MB = 120 MB of text |
 
 - The spike of phase 1 read 20 answers of 5.2 MB at once (104 MB of text) one item at a time inside a heap of 128 MB, with at most 103 MB used; holding the whole tree used up to 214 MB and failed at 128 MB. The offers kept until the answer is sent come on top, at most about the 120 MB again.
 - That is an estimate, and NFR16.8 is the proof. If it fails, the size limit of an answer goes down; the heap does not go over 384 MB.
-- All containers: 4,864 MB today, plus 192 MB for `search-service`, plus at most 384 MB for each of the two new stand-ins, is 5,824 MB of the 8,192 MB allowed.
+- All containers: 4,864 MB before this Unit, plus 320 MB for `search-service`, 448 MB for each of the two new stand-ins, 128 MB for Ignav's stand-in and 128 MB for Grafana, is 6,336 MB of the 8,192 MB allowed.
 
 ## Redis during the load test
 

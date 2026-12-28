@@ -10,7 +10,7 @@ docker compose --profile apps up -d                          # plus the services
 docker compose --profile apps --profile observability up -d  # plus the Collector, Jaeger, Prometheus and Grafana
 ```
 
-- Every image is pinned, every container has a memory limit (the sum stays under 8 GB; 5,824 MB since the first part of phase 2, 6,080 MB while a load test runs), and every published port is bound to `127.0.0.1`.
+- Every image is pinned, every container has a memory limit (the sum stays under 8 GB; 6,336 MB since the first part of phase 2, 6,592 MB while a load test runs), and every published port is bound to `127.0.0.1`.
 - Only the frontend (4200), the gateway (8080), PostgreSQL (5432) and the developer tools are published on the host. The gateway and PostgreSQL host ports are configurable with `GATEWAY_PORT` and `POSTGRES_PORT` (in the shell or in `infra/docker-compose/.env`), for machines where another program already uses them; inside the Compose network the services keep using `api-gateway:8080` and `postgres:5432`. The frontend's API address and the scripts follow `GATEWAY_PORT`.
 - Each service has a Docker health check and starts only when the service it calls is healthy.
 - Redis writes every change to the volume `redis-data` within a second, because the provider quota counters must survive a restart. It keeps at most 80 MB and, when full, removes only keys with an expiry (stored search results), never a counter. `docker compose down -v` deletes the volume and resets the counters.
