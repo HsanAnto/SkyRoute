@@ -29,6 +29,8 @@ import org.springframework.data.redis.connection.ReturnType;
  * The usage counters of each provider, in one hash without expiry: {@code quota:{provider}} with the fields
  * {@code lifetime}, {@code month:yyyy-MM}, {@code day:yyyy-MM-dd} and {@code failed:yyyy-MM-dd} (ADR 0007).
  *
+ * <p>The calls already used are never written here: they lower the limit the counter is compared with (BR6.1).
+ *
  * <p>Checking and changing them is one Lua script. Each script is sent once: one whose answer was lost may have run,
  * and the count then stays too high, which is the safe side.
  */
@@ -54,7 +56,7 @@ public class RedisQuotaAdapter implements QuotaPort {
                 month(periods.month()),
                 day(periods.day()),
                 failed(periods.day()),
-                text(profile.lifetimeCutOff()),
+                text(profile.lifetimeCounterLimit()),
                 text(profile.monthCutOff()),
                 text(profile.dayCutOff()),
                 text(profile.failedCutOff())));

@@ -59,7 +59,7 @@ An in-house service that behaves like an airline reservation system:
 | TTL for Ignav and SerpApi | 30 min |
 | TTL for Duffel (phase 4) | 10 min |
 | TTL for SkyRoute Air | No cache (live inventory) |
-| Ignav quota | Lifetime counter; at 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
+| Ignav quota | Lifetime counter plus the calls already used that it does not hold (`IGNAV_CALLS_ALREADY_USED`, default 0); when the sum reaches 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
 | SerpApi quota | Monthly counter (UTC); at 90% of the configured monthly limit (default 250) SerpApi is skipped until the next month |
 | Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day (default 30 for Ignav) |
 | Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav); when reached the provider is skipped until the next day, which protects a provider that keeps failing. A call that was sent counts in the other limits too |

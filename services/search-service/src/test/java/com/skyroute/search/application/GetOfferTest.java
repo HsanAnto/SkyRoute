@@ -40,7 +40,8 @@ class GetOfferTest {
 
     private final StoredResultsPort results = mock(StoredResultsPort.class);
     private final GetOffer getOffer = new GetOffer(
-            new ProviderProfile(Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, null, 30, 30, 90),
+            new ProviderProfile(
+                    Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, 0, null, 30, 30, 90),
             results,
             () -> RATES);
 

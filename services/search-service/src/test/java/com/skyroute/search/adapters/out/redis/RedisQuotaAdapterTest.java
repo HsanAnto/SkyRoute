@@ -30,6 +30,7 @@ class RedisQuotaAdapterTest {
     private static final String KEY = "quota:IGNAV";
     private static final QuotaPeriods TODAY = QuotaPeriods.at(Instant.parse("2026-12-22T23:59:59Z"));
     private static final ProviderProfile PROFILE = profile(1000, null, 30, 30);
+    private static final ProviderProfile TWO_ALREADY_USED = withCallsAlreadyUsed(2);
 
     private static RedisTestClient client;
     private static RedisQuotaAdapter quota;
@@ -56,7 +57,7 @@ class RedisQuotaAdapterTest {
             client.redis.delete(KEY);
             counters("lifetime", "899");
 
-            assertThat(reservationsOf50Threads(quota, quota)).isEqualTo(1);
+            assertThat(reservationsOf50Threads(quota, quota, PROFILE)).isEqualTo(1);
             assertThat(client.hash(KEY)).containsEntry("lifetime", "900");
         }
     }
@@ -65,7 +66,7 @@ class RedisQuotaAdapterTest {
     void twoInstancesOfTheServiceShareTheLimit() throws Exception {
         counters("lifetime", "899");
         try (RedisTestClient other = new RedisTestClient(RedisContainers.shared()).connected()) {
-            assertThat(reservationsOf50Threads(quota, new RedisQuotaAdapter(other.access)))
+            assertThat(reservationsOf50Threads(quota, new RedisQuotaAdapter(other.access), PROFILE))
                     .isEqualTo(1);
         }
         assertThat(client.hash(KEY)).containsEntry("lifetime", "900");
@@ -96,6 +97,40 @@ class RedisQuotaAdapterTest {
         assertThat(decision.reservation()).isEmpty();
         assertThat(decision.reachedLimit()).isEqualTo(limit);
         assertThat(client.hash(KEY)).isEqualTo(Map.of(field, used));
+    }
+
+    @Test
+    void theCallsAlreadyUsedCountInTheCutOffAndAreNeverWritten() {
+        counters("lifetime", "897");
+
+        assertThat(quota.reserve(TWO_ALREADY_USED, TODAY).reservation())
+                .as("897 + 2 is under 900")
+                .isPresent();
+        QuotaDecision next = quota.reserve(TWO_ALREADY_USED, TODAY);
+
+        assertThat(next.reservation()).as("898 + 2 is the cut-off").isEmpty();
+        assertThat(next.reachedLimit()).isEqualTo(QuotaLimit.LIFETIME);
+        assertThat(client.hash(KEY)).isEqualTo(Map.of("lifetime", "898", "month:2026-12", "1", "day:2026-12-22", "1"));
+    }
+
+    @Test
+    void fiftyThreadsWithOneCallLeftAfterTheCallsAlreadyUsedMakeExactlyOneReservation() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            client.redis.delete(KEY);
+            counters("lifetime", "897");
+
+            assertThat(reservationsOf50Threads(quota, quota, TWO_ALREADY_USED)).isEqualTo(1);
+            assertThat(client.hash(KEY)).containsEntry("lifetime", "898");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"900", "950"})
+    void callsAlreadyUsedAtOrOverTheCutOffRefuseEveryCallAlsoWithoutACounter(int alreadyUsed) {
+        QuotaDecision decision = quota.reserve(withCallsAlreadyUsed(alreadyUsed), TODAY);
+
+        assertThat(decision.reachedLimit()).isEqualTo(QuotaLimit.LIFETIME);
+        assertThat(client.hash(KEY)).isEmpty();
     }
 
     @ParameterizedTest
@@ -199,8 +234,8 @@ class RedisQuotaAdapterTest {
                         QuotaLimit.FAILED, 2L));
     }
 
-    private static int reservationsOf50Threads(RedisQuotaAdapter first, RedisQuotaAdapter second)
-            throws InterruptedException {
+    private static int reservationsOf50Threads(
+            RedisQuotaAdapter first, RedisQuotaAdapter second, ProviderProfile profile) throws InterruptedException {
         AtomicInteger reservations = new AtomicInteger();
         CountDownLatch go = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(50);
@@ -209,7 +244,7 @@ class RedisQuotaAdapterTest {
             Thread.ofPlatform().start(() -> {
                 try {
                     go.await();
-                    if (instance.reserve(PROFILE, TODAY).reservation().isPresent()) {
+                    if (instance.reserve(profile, TODAY).reservation().isPresent()) {
                         reservations.incrementAndGet();
                     }
                 } catch (InterruptedException e) {
@@ -234,8 +269,14 @@ class RedisQuotaAdapterTest {
         }
     }
 
+    /** 1,000 in total, so a cut-off of 900. */
+    private static ProviderProfile withCallsAlreadyUsed(int alreadyUsed) {
+        return new ProviderProfile(
+                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, alreadyUsed, null, 30, 30, 90);
+    }
+
     private static ProviderProfile profile(Integer lifetime, Integer monthly, Integer daily, Integer failed) {
         return new ProviderProfile(
-                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), lifetime, monthly, daily, failed, 90);
+                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), lifetime, 0, monthly, daily, failed, 90);
     }
 }

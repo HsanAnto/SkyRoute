@@ -21,6 +21,7 @@ import org.hibernate.validator.constraints.time.DurationMin;
  * @param connectTimeout longest time to connect, inside the other two
  * @param cacheDuration how long its results are stored
  * @param lifetimeTotal successful real calls it allows ever
+ * @param callsAlreadyUsed real calls it has received that the lifetime counter does not hold (BR6.1)
  * @param dailyCap successful real calls SkyRoute allows itself in a UTC day
  * @param failedCallCap failed calls SkyRoute allows itself in a UTC day
  * @param cutOffPercent share of the lifetime total that is used
@@ -34,6 +35,10 @@ public record ProviderSettings(
         @NotNull @DurationMin(millis = 1) Duration connectTimeout,
         @NotNull @DurationMin(millis = 1) Duration cacheDuration,
         @NotNull @Min(1) Integer lifetimeTotal,
+
+        @NotNull @Min(value = 0, message = "IGNAV_CALLS_ALREADY_USED must be a whole number of 0 or more")
+        Integer callsAlreadyUsed,
+
         @NotNull @Min(1) Integer dailyCap,
         @NotNull @Min(1) Integer failedCallCap,
         @NotNull @Min(1) @Max(100) Integer cutOffPercent) {
@@ -48,6 +53,14 @@ public record ProviderSettings(
 
     public ProviderProfile toProfile(Provider provider) {
         return new ProviderProfile(
-                provider, searchTimeout, cacheDuration, lifetimeTotal, null, dailyCap, failedCallCap, cutOffPercent);
+                provider,
+                searchTimeout,
+                cacheDuration,
+                lifetimeTotal,
+                callsAlreadyUsed,
+                null,
+                dailyCap,
+                failedCallCap,
+                cutOffPercent);
     }
 }

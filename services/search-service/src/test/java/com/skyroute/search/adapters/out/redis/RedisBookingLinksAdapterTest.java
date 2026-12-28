@@ -383,7 +383,7 @@ class RedisBookingLinksAdapterTest {
 
     private static ProviderProfile profile(int lifetimeTotal) {
         return new ProviderProfile(
-                Provider.IGNAV, Duration.ofSeconds(4), Duration.ofMinutes(30), lifetimeTotal, null, null, null, 90);
+                Provider.IGNAV, Duration.ofSeconds(4), Duration.ofMinutes(30), lifetimeTotal, 0, null, null, null, 90);
     }
 
     private static void await(CountDownLatch latch) {

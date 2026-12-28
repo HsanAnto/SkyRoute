@@ -25,6 +25,8 @@ import java.net.URI;
 import java.time.Clock;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.data.redis.autoconfigure.ClientResourcesBuilderCustomizer;
 import org.springframework.boot.data.redis.autoconfigure.LettuceClientConfigurationBuilderCustomizer;
 import org.springframework.boot.data.redis.autoconfigure.LettuceClientOptionsBuilderCustomizer;
@@ -38,6 +40,8 @@ import org.springframework.web.client.RestClient;
 @Configuration(proxyBeanMethods = false)
 public class SearchServiceConfiguration {
 
+    private static final Logger log = LoggerFactory.getLogger(SearchServiceConfiguration.class);
+
     @Bean
     Clock clock() {
         return Clock.systemUTC();
@@ -50,7 +54,16 @@ public class SearchServiceConfiguration {
 
     @Bean
     ProviderProfile ignavProfile(SearchProperties properties) {
-        return properties.ignav().toProfile(Provider.IGNAV);
+        ProviderProfile profile = properties.ignav().toProfile(Provider.IGNAV);
+        if (profile.usedUpBeforeTheFirstCall()) {
+            // Valid, but every search will skip the provider (BR6.2).
+            log.atWarn()
+                    .addKeyValue("provider", profile.provider())
+                    .addKeyValue("callsAlreadyUsed", profile.callsAlreadyUsed())
+                    .addKeyValue("cutOff", profile.lifetimeCutOff().getAsLong())
+                    .log("calls already used reach the cut-off");
+        }
+        return profile;
     }
 
     @Bean

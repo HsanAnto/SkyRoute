@@ -105,8 +105,9 @@ A call counts as soon as it is sent, also when it times out. It is given back on
 From `infra/docker-compose/`:
 
 1. Put the key in `.env` as `IGNAV_API_KEY=...`. Git ignores that file.
-2. Set the lifetime counter to the usage Ignav's account page shows: "See or set a counter" in
-   `services/search-service/README.md`.
+2. Compare the usage on Ignav's account page with the lifetime counter, put the difference in `.env` as
+   `IGNAV_CALLS_ALREADY_USED=...` and create `search-service` again: "Set the calls already used" in
+   `services/search-service/README.md`. The counter itself is not written by hand.
 3. Set `IGNAV_REAL_API=true` in `.env` and create the container again. `restart` would keep the old settings:
 
    ```bash

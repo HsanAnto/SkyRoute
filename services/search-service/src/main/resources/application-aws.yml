@@ -3,5 +3,5 @@
 # values stops at start-up naming the missing property.
 #
 # Required: REDIS_HOST, EXCHANGE_RATES_FILE, PROVIDER_IGNAV_URL, OTLP_TRACES_ENDPOINT. Optional: REDIS_PORT,
-# IGNAV_LIFETIME_TOTAL, IGNAV_DAILY_CAP, IGNAV_FAILED_CALL_CAP. Redis needs authentication and encryption in transit
-# there; both are added in phase 5.
+# IGNAV_LIFETIME_TOTAL, IGNAV_CALLS_ALREADY_USED, IGNAV_DAILY_CAP, IGNAV_FAILED_CALL_CAP. Redis needs authentication and
+# encryption in transit there; both are added in phase 5.

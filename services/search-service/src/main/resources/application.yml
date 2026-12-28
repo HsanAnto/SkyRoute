@@ -39,6 +39,8 @@ skyroute:
       cache-duration: 30m
       # Protection of the free allowance (BR5.2, BR5.7). The cut-off applies to the lifetime total only.
       lifetime-total: ${IGNAV_LIFETIME_TOTAL:1000}
+      # Real calls Ignav has received that the counter in Redis does not hold (F2-10). Added to it wherever it is used.
+      calls-already-used: ${IGNAV_CALLS_ALREADY_USED:0}
       cut-off-percent: 90
       daily-cap: ${IGNAV_DAILY_CAP:30}
       failed-call-cap: ${IGNAV_FAILED_CALL_CAP:30}
