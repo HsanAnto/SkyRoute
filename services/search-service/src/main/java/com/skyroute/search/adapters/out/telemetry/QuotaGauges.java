@@ -19,8 +19,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Calls used and cut-off of every limit a provider has, read every 30 s (NFR11.11). While the counters cannot be read
- * the gauge is not a number, which Prometheus shows as a gap and not as 0.
+ * Calls used and cut-off of every limit a provider has, read every 30 s (NFR11.11). The lifetime use includes the calls
+ * already used (NFR11.7). While the counters cannot be read the gauge is not a number, which Prometheus shows as a gap
+ * and not as 0.
  */
 public class QuotaGauges implements SmartLifecycle {
 
@@ -32,12 +33,14 @@ public class QuotaGauges implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(QuotaGauges.class);
 
+    private final ProviderProfile profile;
     private final Supplier<Map<QuotaLimit, Long>> counters;
     private volatile Map<QuotaLimit, Long> lastRead = Map.of();
     private volatile ScheduledExecutorService schedule;
 
     /** @param counters reads the calls counted now against each limit of the provider */
     public QuotaGauges(ProviderProfile profile, Supplier<Map<QuotaLimit, Long>> counters, MeterRegistry meters) {
+        this.profile = profile;
         this.counters = counters;
         Map<QuotaLimit, OptionalLong> cutOffs = new EnumMap<>(QuotaLimit.class);
         cutOffs.put(QuotaLimit.LIFETIME, profile.lifetimeCutOff());
@@ -67,7 +70,10 @@ public class QuotaGauges implements SmartLifecycle {
 
     private double callsCounted(QuotaLimit limit) {
         Long calls = lastRead.get(limit);
-        return calls == null ? Double.NaN : calls;
+        if (calls == null) {
+            return Double.NaN;
+        }
+        return limit == QuotaLimit.LIFETIME ? profile.lifetimeUsed(calls) : calls;
     }
 
     void refresh() {

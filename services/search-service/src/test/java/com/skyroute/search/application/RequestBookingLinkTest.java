@@ -400,7 +400,7 @@ class RequestBookingLinkTest {
         int[] presses = {0};
         return new RequestBookingLink(
                 new ProviderProfile(
-                        Provider.IGNAV, Duration.ofSeconds(4), Duration.ofMinutes(30), 1000, null, 30, 30, 90),
+                        Provider.IGNAV, Duration.ofSeconds(4), Duration.ofMinutes(30), 1000, 0, null, 30, 30, 90),
                 provider,
                 links,
                 quota,

@@ -47,6 +47,54 @@ class ProviderProfileTest {
                 .withMessageContaining(name);
     }
 
+    @ParameterizedTest
+    @CsvSource({"2, 898", "0, 900", "899, 1", "900, 0", "950, 0"})
+    void theCounterGetsWhatTheCallsAlreadyUsedLeaveOfTheCutOff(int alreadyUsed, int counterLimit) {
+        ProviderProfile profile = profileWithCallsAlreadyUsed(1000, alreadyUsed);
+
+        assertThat(profile.lifetimeCounterLimit()).hasValue(counterLimit);
+        assertThat(profile.lifetimeCutOff()).as("the cut-off itself").hasValue(900);
+    }
+
+    @Test
+    void theLifetimeUseIsTheCounterPlusTheCallsAlreadyUsed() {
+        assertThat(profileWithCallsAlreadyUsed(1000, 2).lifetimeUsed(7)).isEqualTo(9);
+        assertThat(profileWithCallsAlreadyUsed(1000, 0).lifetimeUsed(7)).isEqualTo(7);
+    }
+
+    @Test
+    void theCallsAlreadyUsedDoNotChangeTheOtherLimits() {
+        ProviderProfile profile = new ProviderProfile(
+                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, 950, 250, 30, 20, 90);
+
+        assertThat(profile.monthCutOff()).hasValue(225);
+        assertThat(profile.dayCutOff()).hasValue(30);
+        assertThat(profile.failedCutOff()).hasValue(20);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"899, false", "900, true", "950, true"})
+    void saysWhenTheCallsAlreadyUsedLeaveNoCall(int alreadyUsed, boolean noneLeft) {
+        assertThat(profileWithCallsAlreadyUsed(1000, alreadyUsed).usedUpBeforeTheFirstCall())
+                .isEqualTo(noneLeft);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1000, -1", ", 2"})
+    void refusesCallsAlreadyUsedThatAreNegativeOrHaveNoLifetimeTotal(Integer lifetime, int alreadyUsed) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> profileWithCallsAlreadyUsed(lifetime, alreadyUsed))
+                .withMessageContaining("callsAlreadyUsed");
+    }
+
+    @Test
+    void aProviderWithoutALifetimeTotalHasNoLimitForTheCounter() {
+        ProviderProfile free = profileWithCallsAlreadyUsed(null, 0);
+
+        assertThat(free.lifetimeCounterLimit()).isEmpty();
+        assertThat(free.usedUpBeforeTheFirstCall()).isFalse();
+    }
+
     @Test
     void periodsAreReadInUtc() {
         // 19:30 on 31 December in Bogota is already January in UTC.
@@ -71,9 +119,15 @@ class ProviderProfileTest {
                 Duration.ofSeconds(3),
                 Duration.ofMinutes(30),
                 lifetime,
+                0,
                 monthly,
                 daily,
                 failed,
                 percent);
+    }
+
+    private static ProviderProfile profileWithCallsAlreadyUsed(Integer lifetime, int alreadyUsed) {
+        return new ProviderProfile(
+                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), lifetime, alreadyUsed, null, 30, 30, 90);
     }
 }

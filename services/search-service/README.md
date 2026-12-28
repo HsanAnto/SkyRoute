@@ -65,6 +65,7 @@ On its own, from this folder (needs `provider-ignav` on `http://localhost:8091` 
 | `REDIS_HOST`, `REDIS_PORT` | Address of Redis | `localhost`, `6379` |
 | `EXCHANGE_RATES_FILE` | The rate file; the service does not start without a valid one | `../../infra/config/exchange-rates.yaml` |
 | `IGNAV_LIFETIME_TOTAL` | Free Ignav calls in total; Ignav is skipped at 90% of it | `1000` |
+| `IGNAV_CALLS_ALREADY_USED` | Calls of that total that the counter does not hold; see "Set the calls already used" | `0` |
 | `IGNAV_DAILY_CAP` | Ignav calls per UTC day | `30` |
 | `IGNAV_FAILED_CALL_CAP` | Failed calls per UTC day that did not use the allowance | `30` |
 | `PROVIDER_SEARCH_TIMEOUT_MS` | Total time for one search at the adapter | `12300` |
@@ -114,18 +115,36 @@ At http://localhost:9090:
 
 Run them from `infra/docker-compose/` with the stack up.
 
-### See or set a counter
+### See the counters
 
 The counters of a provider are one hash without expiry: `lifetime`, `month:yyyy-MM`, `day:yyyy-MM-dd` and
 `failed:yyyy-MM-dd`, all in UTC. Searches and link lookups share them.
 
 ```bash
 docker compose exec redis redis-cli HGETALL quota:IGNAV
-docker compose exec redis redis-cli HSET quota:IGNAV lifetime 120
 ```
 
-If the counters were lost, set `lifetime` to the usage Ignav's own dashboard shows **before** real calls are enabled.
-A missing counter counts as 0, which would allow calls that the allowance no longer has.
+A missing counter counts as 0.
+
+### Set the calls already used
+
+Ignav may have received calls that the `lifetime` counter does not hold: some made outside SkyRoute, or all of them when
+the counters were lost. Put their number in `.env` as `IGNAV_CALLS_ALREADY_USED`:
+
+```text
+IGNAV_CALLS_ALREADY_USED = usage on Ignav's own page - lifetime counter
+```
+
+With 9 on Ignav's page and 7 in the counter it is 2. After a loss of the counters it is Ignav's whole figure. Do it
+**before** real calls are enabled, with real calls off while you compare, and create the service again:
+
+```bash
+docker compose --profile apps up -d search-service
+```
+
+The number is added to the counter wherever the lifetime total is used, `skyroute_quota_used` included, and is never
+written to Redis. The other counters do not change. Do not also write the counter by hand: the same calls would count
+twice. At 90% of the total or more the service starts, logs `calls already used reach the cut-off` and skips Ignav.
 
 ### Clear only the stored results and links
 
@@ -138,7 +157,7 @@ The counters stay. Never use `FLUSHALL` or `FLUSHDB`: they delete the counters t
 ### Switch Ignav to real calls
 
 The steps, what each action costs and how to go back are in "Real calls" of `providers/provider-ignav/README.md`. Two of
-them are done here: set `lifetime` from Ignav's dashboard before, and clear the stored results and links after. Without
+them are done here: set the calls already used before, and clear the stored results and links after. Without
 the second, simulated offers are shown as real for up to 30 minutes.
 
 When a limit was reached and the adapter goes back to simulated calls, Ignav stays skipped: the service cannot know

@@ -26,6 +26,8 @@ class StartUpTest {
                 "skyroute.search.ignav.failed-call-cap=-1  | skyroute.search.ignav.failedCallCap",
                 "skyroute.search.ignav.cut-off-percent=101 | skyroute.search.ignav.cutOffPercent",
                 "skyroute.search.ignav.daily-cap=many      | skyroute.search.ignav.daily-cap",
+                "IGNAV_CALLS_ALREADY_USED=-1               | IGNAV_CALLS_ALREADY_USED must be a whole number of 0 or more",
+                "IGNAV_CALLS_ALREADY_USED=two              | skyroute.search.ignav.calls-already-used",
                 "skyroute.search.ignav.search-timeout=1s   | PROVIDER_SEARCH_TIMEOUT_MS",
                 "skyroute.search.ignav.link-timeout=1s     | PROVIDER_LINK_TIMEOUT_MS",
                 "skyroute.search.ignav.base-url=           | skyroute.search.ignav.baseUrl",
@@ -46,6 +48,24 @@ class StartUpTest {
         assertThatThrownBy(() -> start());
 
         assertThat(output).contains("REDIS_HOST");
+    }
+
+    /** BR6.2: a valid setting, so the service runs and says that Ignav will be skipped. */
+    @Test
+    void callsAlreadyUsedOverTheCutOffOnlyWarn(CapturedOutput output) {
+        start("spring.data.redis.host=localhost", "spring.data.redis.port=1", "IGNAV_CALLS_ALREADY_USED=950");
+
+        assertThat(output.getOut().lines().filter(line -> line.contains("calls already used reach the cut-off")))
+                .singleElement()
+                .asString()
+                .contains("WARN", "IGNAV", "950", "900");
+    }
+
+    @Test
+    void callsAlreadyUsedUnderTheCutOffSayNothing(CapturedOutput output) {
+        start("spring.data.redis.host=localhost", "spring.data.redis.port=1", "IGNAV_CALLS_ALREADY_USED=899");
+
+        assertThat(output).doesNotContain("calls already used");
     }
 
     private static void start(String... settings) {

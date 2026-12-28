@@ -17,17 +17,21 @@ class QuotaGaugesTest {
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final AtomicReference<Map<QuotaLimit, Long>> counters = new AtomicReference<>();
-    private final ProviderProfile profile =
-            new ProviderProfile(Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, null, 30, 20, 90);
-    private final QuotaGauges gauges = new QuotaGauges(
-            profile,
-            () -> {
-                if (counters.get() == null) {
-                    throw new StoreUnavailableException("down", null);
-                }
-                return counters.get();
-            },
-            meters);
+    private final ProviderProfile profile = new ProviderProfile(
+            Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, 0, null, 30, 20, 90);
+    private final QuotaGauges gauges = gauges(profile);
+
+    private QuotaGauges gauges(ProviderProfile of) {
+        return new QuotaGauges(
+                of,
+                () -> {
+                    if (counters.get() == null) {
+                        throw new StoreUnavailableException("down", null);
+                    }
+                    return counters.get();
+                },
+                meters);
+    }
 
     @Test
     void showsUseAndCutOffOfEachLimit() {
@@ -45,6 +49,24 @@ class QuotaGaugesTest {
         assertThat(meters.find("skyroute.quota.used").tag("limit", "month").gauge())
                 .as("no monthly limit is set")
                 .isNull();
+    }
+
+    @Test
+    void theLifetimeUseIncludesTheCallsAlreadyUsedAndNothingElseChanges() {
+        meters.clear();
+        QuotaGauges withTwo = gauges(new ProviderProfile(
+                Provider.IGNAV, Duration.ofSeconds(3), Duration.ofMinutes(30), 1000, 2, null, 30, 20, 90));
+        assertThat(gauge("skyroute.quota.used", "lifetime"))
+                .as("before the first read")
+                .isNaN();
+        counters.set(Map.of(QuotaLimit.LIFETIME, 7L, QuotaLimit.MONTH, 5L, QuotaLimit.DAY, 3L, QuotaLimit.FAILED, 1L));
+
+        withTwo.refresh();
+
+        assertThat(gauge("skyroute.quota.used", "lifetime")).isEqualTo(9);
+        assertThat(gauge("skyroute.quota.cutoff", "lifetime")).isEqualTo(900);
+        assertThat(gauge("skyroute.quota.used", "day")).isEqualTo(3);
+        assertThat(gauge("skyroute.quota.used", "failed")).isEqualTo(1);
     }
 
     @Test

@@ -1,7 +1,7 @@
 # ADR 0007 - Provider quotas enforced in search-service
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment", "Addition" and "Second amendment")
+**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment", "Addition" and "Second amendment") and 2026-12-28 (see "Calls already used")
 
 ## Context
 The real providers have small free allowances: Ignav gives 1,000 requests in total (a one-time allowance, not monthly) and SerpApi 250 searches per month. The project spends nothing on providers, so each real provider also needs a daily cap. A provider skipped for quota must still appear in the search answer as `SKIPPED_QUOTA`, and only successful real calls may count: cache hits and WireMock answers must not use the allowance.
@@ -33,6 +33,11 @@ Two of the first four real calls reached our time limit. They were given back, a
 The adapter says `realCall: true` in its `502` and `410` answers when a real call was sent. The limit of 30 failed calls a day now stops only calls that did not use the allowance; the daily cap covers the others. This replaces "Settle" and "Failed calls" of the first amendment.
 
 Alternative rejected: giving back error statuses such as 429 or 500, which Ignav may not charge. Ignav does not say so, and counting too much is safer than counting too little.
+
+## Calls already used (2026-12-28, u7-multi-provider-search)
+The lifetime counter can hold fewer calls than Ignav has received: calls were made outside SkyRoute, or the data of Redis was lost. The setting `IGNAV_CALLS_ALREADY_USED` (default 0) holds the difference, and the lifetime use is the counter **plus** the setting everywhere: in the check of the 90% cut-off, in the metric and in the README. The check stays one step in Redis, which receives the cut-off minus the setting. The setting is never written to Redis and does not touch the monthly, daily and failed counts.
+
+This replaces the documented manual reset procedure of the counter named below. Alternative rejected: writing the counter by hand, because nobody sees afterwards that it was done, and doing it twice counts the same calls twice.
 
 ## Consequences
 - Positive: one place decides which providers are called, so a skip costs no network call; the provider status in the search answer and the quota metrics read the same counters.

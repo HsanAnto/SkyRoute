@@ -61,6 +61,7 @@ the adapter refuses its settings it keeps restarting, `search-service` waits for
 | Variable | Default | What it sets |
 | --- | --- | --- |
 | `IGNAV_LIFETIME_TOTAL` | 1000 | Free Ignav calls in total; Ignav is skipped at 90% of it |
+| `IGNAV_CALLS_ALREADY_USED` | 0 | Calls of that total that the lifetime counter does not hold |
 | `IGNAV_DAILY_CAP` | 30 | Ignav calls per UTC day |
 | `IGNAV_FAILED_CALL_CAP` | 30 | Failed Ignav calls per UTC day |
 
@@ -95,7 +96,8 @@ LocalStack account read from your shell environment (never a file) and from a re
 
 All survive a restart, `docker compose down` and a rebuild. `docker compose down -v` deletes them, **and with them the
 quota counters start again from 0**. Ignav's own dashboard is the source of truth for the real allowance used: before
-enabling real calls again, set the counter from it (see "Owner tasks" in `services/search-service/README.md`).
+enabling real calls again, set `IGNAV_CALLS_ALREADY_USED` from it (see "Set the calls already used" in
+`services/search-service/README.md`).
 
 Redis keeps at most 80 MB of data. When it is full it removes stored results, which have an expiry, and never the
 counters, which have none.

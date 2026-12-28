@@ -12,6 +12,7 @@ import java.util.stream.Stream;
  * @param timeBudget longest time for one call
  * @param cacheDuration how long its results are stored; {@code null} means never
  * @param lifetimeTotal successful real calls it allows ever
+ * @param callsAlreadyUsed real calls of the lifetime total that the counter does not hold (BR6.1)
  * @param monthlyLimit successful real calls it allows in a month
  * @param dailyCap successful real calls SkyRoute allows itself in a day
  * @param failedCallCap failed calls SkyRoute allows itself in a day (BR5.7)
@@ -22,6 +23,7 @@ public record ProviderProfile(
         Duration timeBudget,
         Duration cacheDuration,
         Integer lifetimeTotal,
+        int callsAlreadyUsed,
         Integer monthlyLimit,
         Integer dailyCap,
         Integer failedCallCap,
@@ -37,6 +39,12 @@ public record ProviderProfile(
         positive("monthlyLimit", monthlyLimit);
         positive("dailyCap", dailyCap);
         positive("failedCallCap", failedCallCap);
+        if (callsAlreadyUsed < 0) {
+            throw new IllegalArgumentException("callsAlreadyUsed must be 0 or more");
+        }
+        if (callsAlreadyUsed > 0 && lifetimeTotal == null) {
+            throw new IllegalArgumentException("callsAlreadyUsed needs a lifetimeTotal");
+        }
         if (cutOffPercent < 1 || cutOffPercent > HUNDRED) {
             throw new IllegalArgumentException("cutOffPercent must be from 1 to 100");
         }
@@ -53,6 +61,23 @@ public record ProviderProfile(
 
     public OptionalLong lifetimeCutOff() {
         return share(lifetimeTotal);
+    }
+
+    /** What the calls already used leave of the cut-off for the counter, never under 0 (BR6.1). */
+    public OptionalLong lifetimeCounterLimit() {
+        OptionalLong cutOff = lifetimeCutOff();
+        return cutOff.isEmpty() ? cutOff : OptionalLong.of(Math.max(0, cutOff.getAsLong() - callsAlreadyUsed));
+    }
+
+    /** @param counted calls the lifetime counter holds */
+    public long lifetimeUsed(long counted) {
+        return counted + callsAlreadyUsed;
+    }
+
+    /** True when the calls already used reach the cut-off by themselves, so that the provider is always skipped. */
+    public boolean usedUpBeforeTheFirstCall() {
+        OptionalLong limit = lifetimeCounterLimit();
+        return limit.isPresent() && limit.getAsLong() == 0;
     }
 
     public OptionalLong monthCutOff() {

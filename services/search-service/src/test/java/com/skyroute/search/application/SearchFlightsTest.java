@@ -338,7 +338,7 @@ class SearchFlightsTest {
 
     private static ProviderProfile profile(Duration cacheDuration, Integer lifetime) {
         return new ProviderProfile(
-                Provider.IGNAV, Duration.ofSeconds(3), cacheDuration, lifetime, null, null, null, 90);
+                Provider.IGNAV, Duration.ofSeconds(3), cacheDuration, lifetime, 0, null, null, null, 90);
     }
 
     private static Input input(String currency) {
