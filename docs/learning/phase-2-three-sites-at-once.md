@@ -63,3 +63,5 @@ With one client for all calls of a site, the test of an answer that is too large
 | A client for each call, then `shutdownNow()`, Linux | 0 of 800 | 97 ms |
 
 `shutdownNow()` is the only public call that wakes the thread, and it ends every call of its client, so each call needs its own. That costs 0.3 ms for one call and about 12 ms when 60 start at once, and connections are no longer kept for the next search.
+
+`provider-ignav` made its client for Ignav in the same way and had the same fault with an answer over 5 MB: 3 of 20 connections were not closed within 2 s. It has the same fix, and none of 800 stayed open longer.
