@@ -1,0 +1,3 @@
+{{#with (regexExtract request.pathSegments.[3] '[0-9]+$') as |number|}}
+{"providerOfferId": "stand-in-air-load-one-way-{{number}}", "price": {"amount": "12{{number}}.00", "currency": "USD"}, "bookingType": "DIRECT", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 710, "stops": 0, "segments": [{"carrier": "SR", "carrierName": "SkyRoute Air", "flightNumber": "SR30{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T22:{{number}}", "arrival": "2027-01-21T14:{{number}}", "aircraft": "B787"}]}]}
+{{/with}}

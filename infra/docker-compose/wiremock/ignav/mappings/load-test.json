@@ -1,0 +1,58 @@
+{
+  "mappings": [
+    {
+      "name": "Load test, departures from Buenos Aires, one way: 50 offers after 3.6 s",
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/one-way",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "EZE"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 3600,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-load-one-way.json",
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "Load test, departures from Buenos Aires, round trip: 50 offers after 7.6 s",
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/fares/round-trip",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "EZE"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 7600,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "fares-load-round-trip.json",
+        "transformers": [
+          "response-template"
+        ]
+      }
+    }
+  ]
+}

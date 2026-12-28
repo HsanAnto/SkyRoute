@@ -1,0 +1,12 @@
+{
+  "provider": "SERPAPI",
+  "realCall": false,
+  "offers": [
+    {{#each (range 40 59) as |number|}}{{#unless @first}},{{/unless}}
+    {"providerOfferId": "stand-in-serpapi-load-round-trip-{{number}}", "price": {"amount": "16{{number}}.25", "currency": "USD"}, "bookingType": "REDIRECT", "bookingLink": "https://www.example.com/stand-in-serpapi/load-round-trip-{{number}}", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 720, "stops": 0, "segments": [{"carrier": "IB", "carrierName": "Iberia", "flightNumber": "IB26{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T15:{{number}}", "arrival": "2027-01-21T07:{{number}}", "aircraft": "A350"}]}, {"origin": "MAD", "destination": "EZE", "durationMinutes": 720, "stops": 0, "segments": [{"carrier": "IB", "carrierName": "Iberia", "flightNumber": "IB27{{number}}", "origin": "MAD", "destination": "EZE", "departure": "2027-02-01T12:{{number}}", "arrival": "2027-02-01T20:{{number}}", "aircraft": "A350"}]}]}
+    {{/each}}
+    {{#each (range 10 39) as |number|}}
+    ,{"providerOfferId": "stand-in-serpapi-load-round-trip-{{number}}", "price": {"amount": "18{{number}}.25", "currency": "USD"}, "bookingType": "REDIRECT", "bookingLink": "https://www.example.com/stand-in-serpapi/load-round-trip-{{number}}", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 725, "stops": 0, "segments": [{"carrier": "UX", "carrierName": "Air Europa", "flightNumber": "UX10{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T11:{{number}}", "arrival": "2027-01-21T03:{{number}}", "aircraft": "B787"}]}, {"origin": "MAD", "destination": "EZE", "durationMinutes": 725, "stops": 0, "segments": [{"carrier": "UX", "carrierName": "Air Europa", "flightNumber": "UX11{{number}}", "origin": "MAD", "destination": "EZE", "departure": "2027-02-01T18:{{number}}", "arrival": "2027-02-02T02:{{number}}", "aircraft": "B787"}]}]}
+    {{/each}}
+  ]
+}

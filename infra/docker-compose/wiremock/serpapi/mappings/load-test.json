@@ -1,0 +1,69 @@
+{
+  "mappings": [
+    {
+      "name": "Load test, departures from Buenos Aires, round trip: 50 offers after 1 to 2 s, 20 of them flights of Ignav",
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/offers/search",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "EZE"
+            }
+          },
+          {
+            "matchesJsonPath": "$.returnDate"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 1000,
+          "upper": 2000
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offers-load-round-trip.json",
+        "transformers": [
+          "response-template"
+        ]
+      }
+    },
+    {
+      "name": "Load test, departures from Buenos Aires, one way: 50 offers after 1 to 2 s, 20 of them flights of Ignav",
+      "priority": 3,
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/offers/search",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "EZE"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 1000,
+          "upper": 2000
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offers-load-one-way.json",
+        "transformers": [
+          "response-template"
+        ]
+      }
+    }
+  ]
+}

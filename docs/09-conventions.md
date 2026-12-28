@@ -33,7 +33,9 @@ SkyRoute/
 │   ├── docker-compose/        # Compose stack, with the Collector, Jaeger, Prometheus, Grafana and WireMock configuration
 │   ├── keycloak/              # exported realm
 │   └── terraform/
-├── scripts/                   # verify.sh (end-to-end check of the local stack), measure-search.sh
+├── scripts/                   # verify.sh (end-to-end check of the local stack), measure-search.sh, load-test.sh
+├── tests/
+│   └── load/                  # k6 load test of the search: steps, settings, local results (ignored by Git)
 └── .github/workflows/
 ```
 

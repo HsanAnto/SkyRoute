@@ -1,0 +1,9 @@
+{
+  "provider": "SKYROUTE_AIR",
+  "realCall": false,
+  "offers": [
+    {{#each (range 10 59) as |number|}}{{#unless @first}},{{/unless}}
+    {"providerOfferId": "stand-in-air-load-round-trip-{{number}}", "price": {"amount": "22{{number}}.00", "currency": "USD"}, "bookingType": "DIRECT", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 710, "stops": 0, "segments": [{"carrier": "SR", "carrierName": "SkyRoute Air", "flightNumber": "SR30{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T22:{{number}}", "arrival": "2027-01-21T14:{{number}}", "aircraft": "B787"}]}, {"origin": "MAD", "destination": "EZE", "durationMinutes": 710, "stops": 0, "segments": [{"carrier": "SR", "carrierName": "SkyRoute Air", "flightNumber": "SR31{{number}}", "origin": "MAD", "destination": "EZE", "departure": "2027-02-01T10:{{number}}", "arrival": "2027-02-01T18:{{number}}", "aircraft": "B787"}]}]}
+    {{/each}}
+  ]
+}

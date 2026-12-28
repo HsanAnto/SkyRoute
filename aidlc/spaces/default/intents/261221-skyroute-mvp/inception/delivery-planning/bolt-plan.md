@@ -79,7 +79,7 @@ Text fallback: B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12 in that order.
 ### B5 - U7 u7-multi-provider-search (phase 2, risk first)
 
 - **Spikes**: parallel fan-out inside the gateway limit of 13.5 s (corrected 2026-12-22), per-provider circuit breakers, itinerary fingerprint deduplication.
-- **Done when**: fan-out across three providers, with WireMock stand-ins for SerpApi and SkyRoute Air until B6 and B7 land; partial results (`PARTIAL`, provider statuses); deduplication and `alsoAvailableAt`; cheapest, fastest and best tags; the phase-2 fields of C1 filled; partial-result tests green.
+- **Done when**: fan-out across three providers, with WireMock stand-ins for SerpApi and SkyRoute Air until B6 and B7 land; partial results (`PARTIAL`, provider statuses); deduplication and `alsoAvailableAt`; cheapest, fastest and best tags; the phase-2 fields of C1 filled; partial-result tests green; calls already used (F2-10) and the whole search time at the gateway (F2-11) built; the k6 load test passes (added 2026-12-28, U7 Functional Design Q2 to Q8).
 - **Confidence hypothesis**: the riskiest search behavior (deadline, failure isolation, deduplication) holds before more providers are attached.
 - **Demo**: one stubbed provider times out and the search still answers within the gateway's 13.5 s (corrected 2026-12-22).
 - **Stories**: US3.1 to US3.5, US3.11, US2.7 (rest).

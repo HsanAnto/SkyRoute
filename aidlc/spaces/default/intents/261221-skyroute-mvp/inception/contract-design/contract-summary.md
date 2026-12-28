@@ -722,7 +722,7 @@ Rates are decimal strings, read into `BigDecimal`; results are rounded half-even
 | --- | --- | --- |
 | C4 | Exact retry budget of ticketing against the hold: a payment approved in the last seconds before `heldUntil` may leave no time for the two retries; it then fails as `TICKETING_FAILED` with a refund (accepted by Q4) | None (behavior defined); revisited in U11 Functional Design |
 | C1 | Which Ignav and SerpApi fields map to `carrierName` and `aircraft` depends on their responses | U3, U5 (mapping only) |
-| C1 | Ignav needs up to 12 s: should faster providers' results be shown first and completed later, instead of one answer that waits for the slowest? Not decided | None now; U7 Functional Design (see U7 in `unit-of-work.md`) |
+| C1 | Ignav needs up to 12 s: should faster providers' results be shown first and completed later, instead of one answer that waits for the slowest? Decided on 2026-12-28: one answer in phase 2 (U7 Functional Design, Q1) | None; F4-6 may change it in phase 4 |
 
 ## Later corrections
 

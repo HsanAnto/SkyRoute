@@ -109,6 +109,11 @@ the weights of the best offer. Each use of Redis is abandoned after 200 ms. A mi
 with a message that names it. With every site off the service starts, and a search answers `503`. Logs are ECS JSON on
 standard output. The service needs no secret.
 
+**Memory.** The image sets a heap of 384 MB, and Compose gives the container 704 MB. The rest is memory outside the heap:
+about 240 MB of the JVM, and what the C library keeps for its own pools. Their number grows with the processors, so the image
+also sets `MALLOC_ARENA_MAX=2`; without it the container was full in the load test. With it the most was 673 MB
+(`tests/load/README.md`).
+
 The airport list is `src/main/resources/airports.tsv`. Its source, license and how to rebuild it are in
 `airports-source.txt` beside it.
 
@@ -208,4 +213,4 @@ Set the variable in your shell and start the service again:
 IGNAV_DAILY_CAP=60 docker compose --profile apps up -d search-service
 ```
 
-Many searches at once each hold a reservation, simulated ones too, so a load test above 30 at once needs a higher cap.
+Many searches at once each hold a reservation, simulated ones too, so a load test above 30 at once needs a higher cap. `scripts/load-test.sh` sends at most 20 (`tests/load/README.md`).

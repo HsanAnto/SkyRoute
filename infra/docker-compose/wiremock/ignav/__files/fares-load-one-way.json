@@ -1,0 +1,11 @@
+{
+  "origin": "EZE",
+  "destination": "MAD",
+  "departure_date": "2027-01-20",
+  "itineraries": [
+    {{#each (range 10 59) as |number|}}{{#unless @first}},{{/unless}}
+    {"ignav_id": "stand-in-load-one-way-{{number}}", "cabin_class": "economy", "has_mixed_carriers": false, "price": {"amount": 9{{number}}.50, "currency": "USD", "status": "verified"}, "outbound": {"carrier": "Iberia", "duration_minutes": 720, "segments": [{"marketing_carrier_code": "IB", "marketing_carrier_name": "Iberia", "flight_number": "26{{number}}", "operating_carrier_code": "IB", "operating_carrier_name": "Iberia", "departure_airport": "EZE", "departure_time_local": "2027-01-20T15:{{number}}:00", "departure_timezone": "America/Argentina/Buenos_Aires", "departure_time_utc": "2027-01-20T18:{{number}}:00Z", "arrival_airport": "MAD", "arrival_time_local": "2027-01-21T07:{{number}}:00", "arrival_timezone": "Europe/Madrid", "arrival_time_utc": "2027-01-21T06:{{number}}:00Z", "duration_minutes": 720, "aircraft": "A350"}]}}
+    {{/each}}
+  ],
+  "observed_at": "2026-12-28T10:00:00Z"
+}

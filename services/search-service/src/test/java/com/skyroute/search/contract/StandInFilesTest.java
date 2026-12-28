@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,9 +31,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The stand-ins of the local stack for SerpApi and SkyRoute Air, read from their own files: every answer is valid
- * against C2 (NFR12.3), none is a real call, and Bogota to Barcelona has a flight that Ignav's stand-in has too.
+ * against C2 (NFR12.3), none is a real call, and Bogota to Barcelona has a flight that Ignav's stand-in has too. The
+ * answers of the load test, for departures from Buenos Aires, are compared with those of Ignav's stand-in.
  */
 class StandInFilesTest {
+
+    /** Files of the load test are templates that WireMock fills in, so they are checked as it sends them. */
+    private static final String TEMPLATE = "-load-";
 
     private static final Path STAND_INS = Path.of("..", "..", "infra", "docker-compose", "wiremock");
     private static final String SEARCH_PATH = "/internal/v1/offers/search";
@@ -40,6 +45,7 @@ class StandInFilesTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
+    private static final WireMockServer IGNAV = standIn("ignav");
     private static final WireMockServer SERPAPI = standIn("serpapi");
     private static final WireMockServer SKYROUTE_AIR = standIn("skyroute-air");
 
@@ -51,12 +57,14 @@ class StandInFilesTest {
 
     @BeforeAll
     static void start() {
+        IGNAV.start();
         SERPAPI.start();
         SKYROUTE_AIR.start();
     }
 
     @AfterAll
     static void stop() {
+        IGNAV.stop();
         SERPAPI.stop();
         SKYROUTE_AIR.stop();
     }
@@ -68,7 +76,7 @@ class StandInFilesTest {
                 files.addAll(found.toList());
             }
         }
-        return files.stream();
+        return files.stream().filter(file -> !file.getFileName().toString().contains(TEMPLATE));
     }
 
     @ParameterizedTest
@@ -86,7 +94,7 @@ class StandInFilesTest {
 
     @ParameterizedTest
     @CsvSource({"BCN, , 2, 1", "BCN, 2027-02-01, 2, 1", "MAD, , 0, 0", "SCL, 2027-02-01, 0, 0"})
-    void onlyBogotaToBarcelonaHasOffers(String destination, String returnDate, int serpApi, int air) {
+    void fromBogotaOnlyBarcelonaHasOffers(String destination, String returnDate, int serpApi, int air) {
         JsonNode first = search(SERPAPI, destination, returnDate);
         JsonNode second = search(SKYROUTE_AIR, destination, returnDate);
 
@@ -157,6 +165,47 @@ class StandInFilesTest {
         assertThat(JSON.readTree(live.body())).isEqualTo(offer);
     }
 
+    /** BR9.2 asks every search of the load test for at least one flight that Ignav and SerpApi both sell. */
+    @ParameterizedTest
+    @CsvSource({"/api/fares/one-way, , 1, 3600", "/api/fares/round-trip, 2027-02-01, 2, 7600"})
+    void fromBuenosAiresEachSiteHasFiftyOffersAndIgnavAndSerpApiShareTwenty(
+            String fares, String returnDate, int directions, long ignavMillis) {
+        long start = System.nanoTime();
+        HttpResponse<String> answer = send(HttpRequest.newBuilder(URI.create(IGNAV.baseUrl() + fares))
+                .header("Content-Type", "application/json")
+                .POST(BodyPublishers.ofString("{\"origin\":\"EZE\",\"destination\":\"LIS\"}")));
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofMillis(ignavMillis));
+        List<String> ignav = JSON.readTree(answer.body())
+                .path("itineraries")
+                .valueStream()
+                .map(StandInFilesTest::flightsOfIgnav)
+                .toList();
+        List<String> serpApi = flights(search(SERPAPI, "EZE", "LIS", returnDate), directions);
+        List<String> air = flights(search(SKYROUTE_AIR, "EZE", "LIS", returnDate), directions);
+
+        for (List<String> site : List.of(ignav, serpApi, air)) {
+            assertThat(site).hasSize(50).doesNotHaveDuplicates();
+        }
+        assertThat(serpApi.stream().filter(ignav::contains)).hasSize(20);
+        assertThat(air).noneMatch(ignav::contains).noneMatch(serpApi::contains);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "2027-02-01"})
+    void anOfferOfTheLoadTestCanBeAskedLive(String returnDate) {
+        List<JsonNode> offers = search(SKYROUTE_AIR, "EZE", "LIS", returnDate.isEmpty() ? null : returnDate)
+                .path("offers")
+                .valueStream()
+                .toList();
+
+        for (JsonNode offer : List.of(offers.getFirst(), offers.getLast())) {
+            HttpResponse<String> live = live(offer.path("providerOfferId").asString());
+
+            assertThat(live.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(live.body())).isEqualTo(offer);
+        }
+    }
+
     @Test
     void anyOtherOfferOfSkyRouteAirIsNoLongerSold() {
         HttpResponse<String> live = live("something-else");
@@ -170,7 +219,9 @@ class StandInFilesTest {
         assertThat(state("failing")).isEqualTo(200);
         try {
             assertThat(live("stand-in-air-one-way-1").statusCode()).isEqualTo(500);
-            assertThat(send(searchRequest(SKYROUTE_AIR, "BCN", null)).statusCode())
+            assertThat(send(searchRequest(SKYROUTE_AIR, "BOG", "BCN", null)).statusCode())
+                    .isEqualTo(500);
+            assertThat(send(searchRequest(SKYROUTE_AIR, "EZE", "LIS", null)).statusCode())
                     .isEqualTo(500);
         } finally {
             assertThat(state("Started")).isEqualTo(200);
@@ -182,31 +233,66 @@ class StandInFilesTest {
     @Test
     void everyMappingUsesAFileThatExistsAndEveryFileIsUsed() throws IOException {
         for (String folder : List.of("serpapi", "skyroute-air")) {
-            JsonNode mappings = JSON.readTree(Files.readString(
-                            STAND_INS.resolve(folder).resolve("mappings").resolve("offers.json")))
-                    .path("mappings");
-            Set<String> used = Set.copyOf(mappings.valueStream()
+            List<JsonNode> mappings = new ArrayList<>();
+            for (String file : List.of("offers.json", "load-test.json")) {
+                mappings.addAll(JSON.readTree(Files.readString(
+                                STAND_INS.resolve(folder).resolve("mappings").resolve(file)))
+                        .path("mappings")
+                        .valueStream()
+                        .toList());
+            }
+            Set<String> used = mappings.stream()
                     .map(mapping ->
                             mapping.path("response").path("bodyFileName").asString())
-                    .toList());
+                    .collect(Collectors.toSet());
             try (Stream<Path> found = Files.list(STAND_INS.resolve(folder).resolve("__files"))) {
                 assertThat(found.map(file -> file.getFileName().toString())).containsExactlyInAnyOrderElementsOf(used);
             }
         }
     }
 
+    /** The flights of each offer, as the grouping compares them: airline and number, and departure to the minute. */
+    private static List<String> flights(JsonNode answer, int directions) {
+        assertThat(answer.path("realCall").asBoolean(true)).isFalse();
+        return answer.path("offers")
+                .valueStream()
+                .peek(offer -> assertThat(offer.path("slices")).hasSize(directions))
+                .map(offer -> offer.path("slices")
+                        .valueStream()
+                        .flatMap(slice -> slice.path("segments").valueStream())
+                        .map(segment -> segment.path("flightNumber").asString() + " "
+                                + segment.path("departure").asString())
+                        .collect(Collectors.joining(", ")))
+                .toList();
+    }
+
+    private static String flightsOfIgnav(JsonNode itinerary) {
+        return Stream.of("outbound", "inbound")
+                .flatMap(way -> itinerary.path(way).path("segments").valueStream())
+                .map(segment -> segment.path("marketing_carrier_code").asString()
+                        + segment.path("flight_number").asString() + " "
+                        + segment.path("departure_time_local").asString().substring(0, 16))
+                .collect(Collectors.joining(", "));
+    }
+
     private static JsonNode search(WireMockServer site, String destination, String returnDate) {
-        HttpResponse<String> response = send(searchRequest(site, destination, returnDate));
+        return search(site, "BOG", destination, returnDate);
+    }
+
+    private static JsonNode search(WireMockServer site, String origin, String destination, String returnDate) {
+        HttpResponse<String> response = send(searchRequest(site, origin, destination, returnDate));
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(OpenApiContract.validate("provider-internal.yaml", "ProviderSearchResult", response.body()))
                 .isEmpty();
         return JSON.readTree(response.body());
     }
 
-    private static HttpRequest.Builder searchRequest(WireMockServer site, String destination, String returnDate) {
-        String body = """
-                {"origin":"BOG","destination":"%s","departureDate":"2027-01-20",%s\
-                "passengers":{"adults":1,"children":0,"infants":0},"cabin":"ECONOMY","preferredCurrency":"USD"}""".formatted(destination, returnDate == null ? "" : "\"returnDate\":\"" + returnDate + "\",");
+    private static HttpRequest.Builder searchRequest(
+            WireMockServer site, String origin, String destination, String returnDate) {
+        String body =
+                """
+                {"origin":"%s","destination":"%s","departureDate":"2027-01-20",%s\
+                "passengers":{"adults":1,"children":0,"infants":0},"cabin":"ECONOMY","preferredCurrency":"USD"}""".formatted(origin, destination, returnDate == null ? "" : "\"returnDate\":\"" + returnDate + "\",");
         return HttpRequest.newBuilder(URI.create(site.baseUrl() + SEARCH_PATH))
                 .header("Content-Type", "application/json")
                 .POST(BodyPublishers.ofString(body));
@@ -226,7 +312,7 @@ class StandInFilesTest {
 
     private static HttpResponse<String> send(HttpRequest.Builder request) {
         try {
-            return HTTP.send(request.timeout(Duration.ofSeconds(5)).build(), BodyHandlers.ofString());
+            return HTTP.send(request.timeout(Duration.ofSeconds(15)).build(), BodyHandlers.ofString());
         } catch (IOException e) {
             throw new IllegalStateException(e);
         } catch (InterruptedException e) {

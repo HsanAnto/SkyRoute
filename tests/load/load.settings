@@ -1,0 +1,7 @@
+# Settings of the stack that scripts/load-test.sh starts for itself. Compose reads this file instead of
+# infra/docker-compose/.env. Only names, numbers and "false" belong here: the file is in the repository.
+# Every variable that is not here has the default of docker-compose.yml.
+SKYROUTE_NETWORK=skyroute-load
+IGNAV_REAL_API=false
+IGNAV_INCLUDE_AGENCIES=false
+IGNAV_CALLS_ALREADY_USED=0

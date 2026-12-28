@@ -1,6 +1,7 @@
 name: e2e
 
-# End-to-end check on the Compose stack: scripts/verify.sh, then the browser tests (Playwright) on the same stack.
+# End-to-end check on the Compose stack: scripts/verify.sh, then the browser tests (Playwright) and the short load test
+# (k6) on the same stack.
 # No trigger-level path filter: the "changes" job decides whether the work runs, so e2e-result always reports.
 on:
   pull_request:
@@ -27,10 +28,10 @@ jobs:
         with:
           fetch-depth: 0
       - id: diff
-        name: Did a service, the frontend, the stack, the contracts, the scripts or this workflow change?
+        name: Did a service, the frontend, the stack, the contracts, the scripts, the load test or this workflow change?
         env:
           BASE_REF: ${{ github.base_ref }}
-          PATTERN: '^(services/|providers/|frontend/|infra/|contracts/|scripts/|\.github/e2e-build\.yml$|\.github/workflows/e2e\.yml$)'
+          PATTERN: '^(services/|providers/|frontend/|infra/|contracts/|scripts/|tests/|\.github/e2e-build\.yml$|\.github/workflows/e2e\.yml$)'
         run: |
           set -euo pipefail
           base="$(git merge-base "origin/$BASE_REF" HEAD)"
@@ -86,9 +87,11 @@ jobs:
           bash scripts/retry-download.sh docker compose -f infra/docker-compose/docker-compose.yml \
             -f .github/e2e-build.yml --profile apps build
       - name: Pull the third-party images (excluded from the start timings)
-        run: $COMPOSE pull --ignore-buildable --quiet
+        run: $COMPOSE --profile load pull --ignore-buildable --quiet
       - name: scripts/test-require-stand-in.sh (the check that stops when real Ignav calls are on)
         run: bash scripts/test-require-stand-in.sh
+      - name: scripts/test-load-test.sh (the safety steps of the load test)
+        run: bash scripts/test-load-test.sh
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -127,6 +130,18 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 7
+          if-no-files-found: ignore
+      # On the stack of this job, after the browser tests. Nothing repeats it: a run that looks like noise is started again
+      # by a person.
+      - name: scripts/load-test.sh short
+        run: bash scripts/load-test.sh short
+      - name: Upload the results of the load test
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-test-results
+          path: tests/load/results/
+          retention-days: 30
           if-no-files-found: ignore
       - name: Collect Compose logs
         if: always()

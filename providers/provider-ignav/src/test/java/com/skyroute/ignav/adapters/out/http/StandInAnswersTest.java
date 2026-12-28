@@ -82,19 +82,21 @@ class StandInAnswersTest {
 
     @ParameterizedTest
     @CsvSource({
-        "one-way,    MAD, 200, FareSearchResponseModel",
-        "round-trip, MAD, 200, FareSearchResponseModel",
-        "one-way,    SCL, 200, FareSearchResponseModel",
-        "round-trip, SCL, 200, FareSearchResponseModel",
-        "one-way,    EZE, 200, FareSearchResponseModel",
-        "one-way,    LIM, 200, FareSearchResponseModel",
-        "one-way,    GRU, 200, FareSearchResponseModel",
-        "one-way,    LPB, 404, ErrorResponseModel"
+        "one-way,    BOG, MAD, 200, FareSearchResponseModel",
+        "round-trip, BOG, MAD, 200, FareSearchResponseModel",
+        "one-way,    BOG, SCL, 200, FareSearchResponseModel",
+        "round-trip, BOG, SCL, 200, FareSearchResponseModel",
+        "one-way,    BOG, EZE, 200, FareSearchResponseModel",
+        "one-way,    BOG, LIM, 200, FareSearchResponseModel",
+        "one-way,    BOG, GRU, 200, FareSearchResponseModel",
+        "one-way,    BOG, LPB, 404, ErrorResponseModel",
+        "one-way,    EZE, LIS, 200, FareSearchResponseModel",
+        "round-trip, EZE, LIS, 200, FareSearchResponseModel"
     })
-    void everyFareAnswerHasTheFormatOfIgnav(String path, String destination, int status, String schema)
+    void everyFareAnswerHasTheFormatOfIgnav(String path, String origin, String destination, int status, String schema)
             throws Exception {
         HttpResponse<String> answer =
-                post("/api/fares/" + path, "{\"origin\":\"BOG\",\"destination\":\"" + destination + "\"}");
+                post("/api/fares/" + path, "{\"origin\":\"" + origin + "\",\"destination\":\"" + destination + "\"}");
 
         assertThat(answer.statusCode()).isEqualTo(status);
         assertThat(IgnavSpecification.validate(schema, answer.body())).isEmpty();
@@ -118,7 +120,7 @@ class StandInAnswersTest {
     /** Fails when a stub is added without a row above. */
     @Test
     void everyStubIsAskedAbove() {
-        assertThat(STAND_IN.getStubMappings()).hasSize(12);
+        assertThat(STAND_IN.getStubMappings()).hasSize(14);
     }
 
     // ---- what the adapter makes of them
@@ -156,7 +158,7 @@ class StandInAnswersTest {
 
     @Test
     void itinerariesThatCannotBeUsedAreAFailureAndNotAnEmptyResult() {
-        assertThat(search("LIM", null)).isEqualTo(new ProviderFailure(false));
+        assertThat(search("BOG", "LIM", null)).isEqualTo(new ProviderFailure(false));
     }
 
     @Test
@@ -170,6 +172,22 @@ class StandInAnswersTest {
                 .contains("770.50", "969.50");
         assertThat(offers)
                 .allSatisfy(offer -> assertThat(offer.bookingToken().value()).hasSizeGreaterThan(2_000));
+    }
+
+    /** The load test compares its times with these: 3.6 s one way and 7.6 s round trip. */
+    @ParameterizedTest
+    @CsvSource({", 1, 3600", "2027-02-01, 2, 7600"})
+    void departuresFromBuenosAiresGiveFiftyOffersAfterTheTimeOfTheRealIgnav(
+            LocalDate returnDate, int directions, long millis) {
+        long start = System.nanoTime();
+        List<ProviderOffer> offers = offers("EZE", "LIS", returnDate);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start))
+                .isBetween(Duration.ofMillis(millis), Duration.ofMillis(millis + 1_000));
+        assertThat(offers)
+                .hasSize(50)
+                .allSatisfy(offer -> assertThat(offer.slices()).hasSize(directions));
+        assertThat(offers).extracting(ProviderOffer::providerOfferId).doesNotHaveDuplicates();
     }
 
     @ParameterizedTest
@@ -190,16 +208,20 @@ class StandInAnswersTest {
     // ---- helpers
 
     private static List<ProviderOffer> offers(String destination, LocalDate returnDate) {
-        SearchOutcome outcome = search(destination, returnDate);
+        return offers("BOG", destination, returnDate);
+    }
+
+    private static List<ProviderOffer> offers(String origin, String destination, LocalDate returnDate) {
+        SearchOutcome outcome = search(origin, destination, returnDate);
         assertThat(outcome).isInstanceOf(ProviderSearchResult.class);
         ProviderSearchResult result = (ProviderSearchResult) outcome;
         assertThat(result.realCall()).isFalse();
         return result.offers();
     }
 
-    private static SearchOutcome search(String destination, LocalDate returnDate) {
+    private static SearchOutcome search(String origin, String destination, LocalDate returnDate) {
         return searchFares.search(
-                new ProviderSearchQuery("BOG", destination, DEPARTURE, returnDate, 1, 0, 0, "ECONOMY", "USD"));
+                new ProviderSearchQuery(origin, destination, DEPARTURE, returnDate, 1, 0, 0, "ECONOMY", "USD"));
     }
 
     private static Optional<String> link(ProviderOffer offer, int slices) {
@@ -209,7 +231,7 @@ class StandInAnswersTest {
     }
 
     private static IgnavClient client(boolean includeAgencies) {
-        Duration limit = Duration.ofSeconds(5);
+        Duration limit = Duration.ofSeconds(12);
         return new IgnavClient(
                 new IgnavTarget(URI.create(STAND_IN.baseUrl()), null, false),
                 includeAgencies,

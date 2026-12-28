@@ -1,0 +1,12 @@
+{
+  "provider": "SERPAPI",
+  "realCall": false,
+  "offers": [
+    {{#each (range 40 59) as |number|}}{{#unless @first}},{{/unless}}
+    {"providerOfferId": "stand-in-serpapi-load-one-way-{{number}}", "price": {"amount": "8{{number}}.25", "currency": "USD"}, "bookingType": "REDIRECT", "bookingLink": "https://www.example.com/stand-in-serpapi/load-one-way-{{number}}", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 720, "stops": 0, "segments": [{"carrier": "IB", "carrierName": "Iberia", "flightNumber": "IB26{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T15:{{number}}", "arrival": "2027-01-21T07:{{number}}", "aircraft": "A350"}]}]}
+    {{/each}}
+    {{#each (range 10 39) as |number|}}
+    ,{"providerOfferId": "stand-in-serpapi-load-one-way-{{number}}", "price": {"amount": "10{{number}}.25", "currency": "USD"}, "bookingType": "REDIRECT", "bookingLink": "https://www.example.com/stand-in-serpapi/load-one-way-{{number}}", "slices": [{"origin": "EZE", "destination": "MAD", "durationMinutes": 725, "stops": 0, "segments": [{"carrier": "UX", "carrierName": "Air Europa", "flightNumber": "UX10{{number}}", "origin": "EZE", "destination": "MAD", "departure": "2027-01-20T11:{{number}}", "arrival": "2027-01-21T03:{{number}}", "aircraft": "B787"}]}]}
+    {{/each}}
+  ]
+}

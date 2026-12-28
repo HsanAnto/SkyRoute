@@ -12,6 +12,8 @@ container with a memory limit, every published port bound to 127.0.0.1. No cloud
 | `docker compose --profile apps --profile observability up -d` | everything, plus the OpenTelemetry Collector, Jaeger, Prometheus and Grafana |
 | `docker compose --profile apps --profile observability down` | stops and removes the containers (`-v` also deletes the volumes, see "Data that survives") |
 
+The profile `load` holds only k6 and is started by `scripts/load-test.sh`, never by `up` (see "Load test").
+
 The first `--profile apps` start builds the four images; rebuild after a code change with
 `docker compose --profile apps build`.
 
@@ -59,7 +61,8 @@ the adapter refuses its settings it keeps restarting, `search-service` waits for
 ### SerpApi and SkyRoute Air
 
 Two WireMock stand-ins, `serpapi-wiremock` and `skyroute-air-wiremock`, answer in place of these sites until their services
-exist. They have offers only from Bogota to Barcelona; for every other route they answer without offers. Their files are in
+exist. They have offers from Bogota to Barcelona and, for the load test, on every departure from Buenos Aires (`EZE`); for every
+other route they answer without offers. Their files are in
 `wiremock/serpapi/` and `wiremock/skyroute-air/`, and WireMock reads them at start: `docker compose restart` the container
 after a change.
 
@@ -144,8 +147,12 @@ counters, which have none.
 | Prometheus | 384 MB |
 | Grafana | 256 MB |
 | Total | 5,824 MB |
+| k6, only while a load test runs | 256 MB, so 6,080 MB |
 
 `scripts/verify.sh` fails when a container has no limit or the sum reaches 8,192 MB.
+
+`search-service` has the least room: at most 673 of its 704 MB in the load test. Its image sets `MALLOC_ARENA_MAX=2`, which
+keeps the memory of the C library small; keep it when you change the image.
 
 ## Timeouts (total time, connect included)
 
@@ -174,6 +181,15 @@ Both stop before doing anything when real Ignav calls are on, or when they canno
 
 The browser tests run against the same running stack, from the `frontend` folder: `npm run e2e` (see
 `frontend/README.md`). They stop in the same way when real Ignav calls are on.
+
+## Load test
+
+`bash scripts/load-test.sh complete` or `short` runs k6 against a second stack made from this same file: Compose project,
+network and volumes `skyroute-load`, settings from `tests/load/load.settings` instead of `.env`. Both stacks publish the
+same ports, so stop yours first; the script says so when it is running and never stops it. It removes its own stack at the
+end. Steps, targets and results are in `tests/load/README.md`.
+
+`SKYROUTE_NETWORK` names the network (default `skyroute`). Only that script sets it.
 
 ## Health
 

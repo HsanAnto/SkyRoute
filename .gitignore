@@ -13,6 +13,9 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# --- Load test: results of local runs ---
+tests/load/results/
+
 # --- IDEs ---
 .idea/
 *.iml

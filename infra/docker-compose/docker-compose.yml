@@ -5,8 +5,11 @@
 #   docker compose --profile apps --profile observability up -d       everything
 #
 # Every image is pinned, every container has a memory limit (sum 5,824 MB, checked under 8,192 MB by
-# scripts/verify.sh), and every published port is bound to 127.0.0.1. Values come from .env when present
-# (copy .env.example); the defaults below are local-only.
+# scripts/verify.sh; 6,080 MB while a load test runs), and every published port is bound to 127.0.0.1. Values come from
+# .env when present (copy .env.example); the defaults below are local-only.
+#
+# scripts/load-test.sh runs this file a second time as another project, with its own network, volumes and settings file.
+# Only one of the two can run at a time, because both publish the same ports.
 
 name: skyroute
 
@@ -432,9 +435,24 @@ services:
       start_period: 20s
     networks: [skyroute]
 
+  # ---------------------------------------------------------------- load test
+  # Started only by scripts/load-test.sh, for one step at a time and never by "up". It sees nothing but tests/load/ and
+  # writes no file: the script stores what it prints.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ../../tests/load:/load:ro
+    mem_limit: 256m
+    cap_drop: [ALL]
+    read_only: true
+    networks: [skyroute]
+
 networks:
   skyroute:
-    name: skyroute
+    name: ${SKYROUTE_NETWORK:-skyroute}
 
 volumes:
   postgres-data:

@@ -116,9 +116,11 @@ Rules for every Unit:
 
 **Implementation notes**: test-first for partial results (protected behavior, team practices).
 
-**Open design question (not decided; for this Unit's Functional Design)**: Ignav needs up to 12 s, and one answer per search makes every traveler wait for the slowest provider. Should the results of faster providers be shown first and completed later, instead of waiting for the slowest provider? Answering yes would change the public contract, the results page (U8), the meaning of `COMPLETE` and `PARTIAL`, and tags and order that can change while the traveler reads. Raised by the owner on 2026-12-22.
+**Decided on 2026-12-28 (Functional Design, Q1)**: one answer for each search in phase 2, when every provider has finished or reached its limit. Showing the results of faster providers first stays an optional story of phase 4 (F4-6). The question was raised by the owner on 2026-12-22.
 
-**Likely folders**: `services/search-service/`, `tests/load/`.
+**Added on 2026-12-28 (Functional Design, Q2 to Q4)**: F2-10, calls already used, in `search-service`; and F2-11, the whole search time by trip type, measured in `api-gateway`.
+
+**Likely folders**: `services/search-service/`, `services/api-gateway/`, `tests/load/`, `infra/docker-compose/`.
 
 ## U8. u8-comparison-ui
 
