@@ -69,10 +69,15 @@ public class CorrelationTelemetryConfiguration {
         return parentId == null || parentId.chars().allMatch(digit -> digit == '0');
     }
 
-    /** The span {@code provider.search} has its own timer, {@code skyroute.provider.search}. */
+    /** The calls to a provider have their own timer, {@code skyroute.provider.search}. */
     @Bean
-    MeterFilter noAutomaticTimerForTheProviderSpan() {
-        return MeterFilter.denyNameStartsWith(SearchTelemetry.OBSERVATION);
+    MeterFilter noAutomaticTimerForTheSiteSpan() {
+        return MeterFilter.denyNameStartsWith(SearchTelemetry.SITE_SPAN);
+    }
+
+    @Bean
+    MeterFilter noAutomaticTimerForTheCallSpan() {
+        return MeterFilter.denyNameStartsWith(SearchTelemetry.CALL_SPAN);
     }
 
     /** The span {@code booking.link} has its own timer, {@code skyroute.booking.link.duration}. */

@@ -142,6 +142,7 @@ Every Problem Details answer carries the request's `X-Correlation-Id`, and the g
 | Header | Set by | Rule |
 | --- | --- | --- |
 | `X-Correlation-Id` | Gateway when absent or invalid; every service forwards it on HTTP calls and in the event envelope | Lowercase UUID. A valid UUID in any case is kept as the same value, normalized to lowercase; anything else is replaced. Echoed in every response |
+| `X-Search-Summary` | `search-service`, on the answer to a valid search, `200` or `503` | Internal: trip type and whether the stored sites came from the store, for example `ONE_WAY;LIVE`. The gateway reads it to measure the search and removes it, so the browser never sees it |
 | `X-User-Id` | Gateway, from the JWT `sub` claim, on authenticated routes only | Services trust it only from the gateway network; any value sent by the browser is removed |
 | `Authorization` | Browser | Validated by the gateway; services do not re-validate in the MVP |
 | `Idempotency-Key` | Browser (bookings, payments); `booking-service` (calls to `payment-service`, and the booking ID towards `skyroute-air`) | Same key within 24 hours returns the same answer |

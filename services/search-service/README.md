@@ -45,6 +45,12 @@ Flight search of SkyRoute. Spring Boot 4 (Web MVC) on Java 25.
 - Prices in another currency are converted with fixed rates and carry `approximatePrice: true`.
 - `X-Correlation-Id` is read (or created), echoed, logged as `correlationId`, added to every span as
   `correlation.id`, Redis included, and forwarded to every site with the W3C trace context.
+- Each site of a search has a span `provider.search`, and each call inside it a span `provider.call` with its `attempt`,
+  so a retry is two calls in one trace. Each site also writes one log line, `provider outcome`, with its status, time,
+  `attempts`, and the offers it `received`, left out and shown.
+- The answer of a search, `200` or `503`, carries the internal header `X-Search-Summary`: `ONE_WAY` or `ROUND_TRIP`, then
+  `LIVE` or `STORED`, for example `ONE_WAY;LIVE`. `STORED` means that every site that can be stored came from the store.
+  `api-gateway` reads it to measure the search and removes it.
 
 Contracts: `contracts/openapi/public-search.yaml` (C1, served), `contracts/openapi/provider-internal.yaml` (C2,
 called) and `contracts/config/exchange-rates.schema.yaml` (C7, read at start).
@@ -122,7 +128,7 @@ One test stops Redis for a real minute, so a full run takes a few minutes.
 
 ## Prometheus queries
 
-At http://localhost:9090:
+The Grafana dashboard "Search across providers" shows most of these. By hand, at http://localhost:9090:
 
 | Question | Query |
 | --- | --- |
@@ -131,11 +137,15 @@ At http://localhost:9090:
 | p95 of the calls to the adapter | `histogram_quantile(0.95, sum by (le, provider) (rate(skyroute_provider_search_seconds_bucket[5m])))` |
 | Allowance used, as a share of the cut-off | `skyroute_quota_used / skyroute_quota_cutoff` |
 | Offers left out, by reason | `sum by (reason) (increase(skyroute_offers_left_out_total[1h]))` |
+| Offers that stay alone because their flight number has an unusual form | `sum by (provider) (increase(skyroute_offers_not_grouped_total[1h]))` |
+| Second calls to a site | `sum by (provider) (increase(skyroute_provider_retries_total[1h]))` |
+| Sites that are left alone now | `skyroute_circuit_state{state="open"} == 1` |
 | Requests for booking links per minute, by result | `sum by (provider, result) (rate(skyroute_booking_link_presses_total[5m])) * 60` |
 | p95 of the requests for booking links | `histogram_quantile(0.95, sum by (le) (rate(skyroute_booking_link_duration_seconds_bucket[5m])))` |
 | Failed uses of Redis | `sum by (operation) (increase(skyroute_redis_failures_total[5m]))` |
 
-`skyroute_quota_used` has gaps, not zeros, while Redis cannot be read.
+`skyroute_quota_used` has gaps, not zeros, while Redis cannot be read. `skyroute_circuit_state` is 1 for the present state
+of a site (`closed`, `open` or `trial`) and 0 for the others. The time of the whole search is measured by `api-gateway`.
 
 ## Owner tasks
 

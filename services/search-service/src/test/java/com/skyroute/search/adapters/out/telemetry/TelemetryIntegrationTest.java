@@ -43,7 +43,7 @@ class TelemetryIntegrationTest extends ServiceTest {
     }
 
     @Test
-    void theSixMetricsArePublishedWithTheirLabels() {
+    void theMetricsOfASearchArePublishedWithTheirLabels() {
         adapterAnswers(
                 okAnswer().withBody(fixture("/adapter/ignav-two-offers.json").replace("\"1150.50\"", "\"-1\"")));
         search(validSearch());
@@ -62,8 +62,16 @@ class TelemetryIntegrationTest extends ServiceTest {
                 .contains("skyroute_quota_cutoff{limit=\"lifetime\",provider=\"IGNAV\"} 900.0")
                 .contains("skyroute_quota_cutoff{limit=\"day\",provider=\"IGNAV\"} 30.0")
                 .contains("skyroute_quota_cutoff{limit=\"failed\",provider=\"IGNAV\"} 30.0")
-                .contains("skyroute_redis_failures_total{operation=\"reserve\"}");
-        assertThat(metrics).as("no second timer for the span").doesNotContain("\nprovider_search");
+                .contains("skyroute_redis_failures_total{operation=\"reserve\"}")
+                .contains("skyroute_provider_retries_total{provider=\"IGNAV\"}")
+                .contains("skyroute_offers_not_grouped_total{provider=\"IGNAV\"}")
+                .contains("skyroute_circuit_state{provider=\"IGNAV\",state=\"closed\"} 1.0")
+                .contains("skyroute_circuit_state{provider=\"IGNAV\",state=\"open\"} 0.0")
+                .contains("skyroute_circuit_state{provider=\"IGNAV\",state=\"trial\"} 0.0");
+        assertThat(metrics).as("no second timer for the spans").doesNotContain("\nprovider_search", "\nprovider_call");
+        assertThat(metrics)
+                .as("the other two sites are switched off here")
+                .doesNotContain("provider=\"SERPAPI\"", "provider=\"SKYROUTE_AIR\"");
     }
 
     @Test
@@ -101,21 +109,34 @@ class TelemetryIntegrationTest extends ServiceTest {
         adapterAnswers(aResponse().withStatus(500));
         search(validSearch(departure().plusDays(1)));
 
-        List<SpanData> spans = recorder.spans(tracing).stream()
-                .filter(span -> span.getName().equals("provider.search"))
-                .toList();
+        List<SpanData> spans = recorder.spans(tracing);
+        List<SpanData> parts = named(spans, "provider.search");
+        List<SpanData> calls = named(spans, "provider.call");
 
-        assertThat(spans)
-                .extracting(span -> tag(span, "provider"), span -> tag(span, "status"), span -> tag(span, "from_cache"))
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("IGNAV", "OK", "false"),
-                        org.assertj.core.groups.Tuple.tuple("IGNAV", "OK", "true"),
-                        // The call that failed and its retry.
-                        org.assertj.core.groups.Tuple.tuple("IGNAV", "ERROR", "false"),
-                        org.assertj.core.groups.Tuple.tuple("IGNAV", "ERROR", "false"));
-        assertThat(spans)
+        assertThat(parts)
+                .extracting(span -> tag(span, "provider") + " " + tag(span, "status") + " " + tag(span, "from_cache"))
+                .containsExactly("IGNAV OK false", "IGNAV OK true", "IGNAV ERROR false");
+        assertThat(calls)
+                .extracting(span -> tag(span, "provider") + " " + tag(span, "status") + " " + tag(span, "attempt"))
+                .containsExactly("IGNAV OK 1", "IGNAV ERROR 1", "IGNAV ERROR 2");
+        assertThat(parts)
                 .extracting(span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
-                .containsExactly(false, false, true, true);
+                .containsExactly(false, false, true);
+        assertThat(calls)
+                .extracting(span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
+                .containsExactly(false, true, true);
+        assertThat(calls)
+                .extracting(SpanData::getParentSpanId)
+                .as("each call inside the part of its site")
+                .containsExactly(
+                        parts.get(0).getSpanId(),
+                        parts.get(2).getSpanId(),
+                        parts.get(2).getSpanId());
+        assertThat(named(spans, "http post"))
+                .extracting(SpanData::getParentSpanId)
+                .as("each request inside its call")
+                .containsExactlyElementsOf(
+                        calls.stream().map(SpanData::getSpanId).toList());
     }
 
     @Test
@@ -152,13 +173,21 @@ class TelemetryIntegrationTest extends ServiceTest {
                 .contains(
                         "\"provider\":\"IGNAV\"",
                         "\"status\":\"OK\"",
+                        "\"attempts\":1",
+                        "\"received\":2",
                         "\"offers\":2",
                         "\"leftOut\":0",
                         "\"fromCache\":false",
                         "\"latencyMs\":",
                         CORRELATION_ID)
                 .doesNotContain("\"reason\"");
-        assertThat(lines.get(1)).contains("\"status\":\"ERROR\"", "\"reason\":\"SERVER_ERROR\"", CORRELATION_ID);
+        assertThat(lines.get(1))
+                .contains(
+                        "\"status\":\"ERROR\"",
+                        "\"reason\":\"SERVER_ERROR\"",
+                        "\"attempts\":2",
+                        "\"received\":0",
+                        CORRELATION_ID);
         assertThat(output.getAll()).doesNotContain("body of the adapter");
     }
 
@@ -243,6 +272,10 @@ class TelemetryIntegrationTest extends ServiceTest {
         gauges.refresh();
 
         assertThat(recorder.spans(tracing)).isEmpty();
+    }
+
+    private static List<SpanData> named(List<SpanData> spans, String name) {
+        return spans.stream().filter(span -> span.getName().equals(name)).toList();
     }
 
     private static List<SpanData> redisSpans(List<SpanData> spans) {

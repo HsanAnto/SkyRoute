@@ -332,10 +332,17 @@ final class FakeSite {
         }
 
         @Override
-        public ProviderRun observe(Provider provider, boolean fromCache, Supplier<ProviderRun> run) {
-            ProviderRun result = run.get();
-            observed.add("fromCache=" + fromCache + " " + result.status());
-            return result;
+        public SiteAnswer observeSite(Provider provider, Supplier<SiteAnswer> part) {
+            SiteAnswer answer = part.get();
+            observed.add("part " + answer.run().status());
+            return answer;
+        }
+
+        @Override
+        public ProviderRun observeCall(Provider provider, int attempt, Supplier<ProviderRun> call) {
+            ProviderRun run = call.get();
+            observed.add("call " + attempt + " " + run.status());
+            return run;
         }
 
         @Override

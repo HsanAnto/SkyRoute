@@ -1,6 +1,7 @@
 package com.skyroute.search.adapters.out.circuit;
 
 import com.skyroute.search.application.CircuitPort;
+import com.skyroute.search.application.CircuitState;
 import com.skyroute.search.domain.BreakerSettings;
 import com.skyroute.search.domain.Provider;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -80,6 +81,15 @@ public class SiteCircuit implements CircuitPort {
         synchronized (lock) {
             return breaker.getState() == State.CLOSED;
         }
+    }
+
+    /** For the metric; read without the lock, because a value of a moment ago is as good. */
+    public CircuitState state() {
+        return switch (breaker.getState()) {
+            case CLOSED -> CircuitState.CLOSED;
+            case HALF_OPEN -> CircuitState.TRIAL;
+            default -> CircuitState.OPEN;
+        };
     }
 
     private final class SitePass implements Pass {

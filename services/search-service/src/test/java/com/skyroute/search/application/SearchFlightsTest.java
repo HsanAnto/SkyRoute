@@ -196,11 +196,27 @@ class SearchFlightsTest {
         serpApi.quota.reachedLimit = QuotaLimit.DAY;
         air.reply(SERVER_ERROR).reply(SERVER_ERROR);
 
-        assertThatThrownBy(() -> search(VALID)).isInstanceOf(NoProviderAvailableException.class);
+        assertThatThrownBy(() -> search(VALID))
+                .isInstanceOfSatisfying(
+                        NoProviderAvailableException.class,
+                        none -> assertThat(none.summary())
+                                .hasValueSatisfying(
+                                        summary -> assertThat(summary.text()).isEqualTo("ONE_WAY;LIVE")));
 
         assertThat(all.getFirst().metrics.reports)
-                .extracting(report -> report.outcome().status())
-                .containsExactly(ProviderStatus.TIMEOUT, ProviderStatus.SKIPPED_QUOTA, ProviderStatus.ERROR);
+                .extracting(report -> report.outcome().status() + " " + report.attempts())
+                .containsExactly("TIMEOUT 1", "SKIPPED_QUOTA 0", "ERROR 2");
+    }
+
+    @Test
+    void theSummarySaysStoredOnlyWhenEverySiteThatIsStoredAnsweredFromItsStore() {
+        ignav.results.stored = stored(NOW.plusSeconds(60), offer("ign-001", "1000.00", "USD"));
+        assertThat(search(VALID).summary().text()).isEqualTo("ONE_WAY;LIVE");
+
+        serpApi.results.stored = ignav.results.stored;
+        assertThat(search(VALID).summary().text())
+                .as("SkyRoute Air is always asked and does not count")
+                .isEqualTo("ONE_WAY;STORED");
     }
 
     // ---- the offers
@@ -289,6 +305,17 @@ class SearchFlightsTest {
 
         assertThat(result.providers().getFirst().offers()).isEqualTo(1);
         assertThat(report(Provider.IGNAV).leftOut()).containsExactly(Map.entry(LeftOutReason.PRICE, 1));
+        assertThat(report(Provider.IGNAV).received()).isEqualTo(2);
+    }
+
+    @Test
+    void offersWhoseFlightsCannotBeComparedAreCountedForTheirSite() {
+        ignav.reply(success(flight("odd", "10", "IB65-86@2027-01-21T15:35"), flight("usual", "20", SHARED)));
+
+        search(VALID);
+
+        assertThat(report(Provider.IGNAV).notGrouped()).isEqualTo(1);
+        assertThat(report(Provider.SERPAPI).notGrouped()).isZero();
     }
 
     @Test
