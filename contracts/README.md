@@ -26,6 +26,9 @@ Later Units add C3 to C6 here.
 | `X-Correlation-Id` | The browser on every call; the gateway when absent or malformed | See the rules below (FR16.1) |
 | `X-User-Id` | Gateway, from the JWT `sub` claim, on authenticated routes only (phase 3) | Services trust it only from the gateway network; any value sent by the browser is removed by the gateway |
 | `Authorization` | Browser (phase 3) | Validated by the gateway; services do not re-validate in the MVP |
+| `X-Search-Summary` | search-service, on the answer to a valid `POST /searches`, `200` or `503` | Internal: the gateway reads it to measure the search and removes it from every answer, so it never reaches the browser. See the values below |
+
+Values of `X-Search-Summary`, exactly one of four, without spaces: `ONE_WAY;LIVE`, `ONE_WAY;STORED`, `ROUND_TRIP;LIVE`, `ROUND_TRIP;STORED`. A return date makes a round trip. `STORED` means that at least one active provider can be stored and that every such provider answered from the store; SKYROUTE_AIR is always live and does not count.
 
 Correlation ID rules:
 
@@ -43,12 +46,12 @@ Correlation ID rules:
 | `/problems/idempotency-key-reused` | 422 | C4, C5 | Same key, different body (FR11.2) |
 | `/problems/unauthorized` | 401 | Gateway | Missing or invalid JWT (FR9.2) |
 | `/problems/not-found` | 404 | All | Unknown ID, or another user's booking (FR9.3) |
-| `/problems/no-provider-available` | 503 | C1 | No provider answered and not all were skipped for quota (FR3.4); for a booking link, the lookup failed |
+| `/problems/no-provider-available` | 503 | C1 | No provider answered and not all were skipped for quota (FR3.4), providers left alone after repeated failures included; for a booking link, the lookup failed; for the details of a provider asked live (SKYROUTE_AIR), it failed or did not answer in time |
 | `/problems/provider-paused` | 503 | C1 (search-service) | On `POST /offers/{offerId}/booking-link`, the provider reached one of its usage limits |
 | `/problems/payload-too-large` | 413 | C1 (search-service) | The body of `POST /searches` or `POST /offers/{offerId}/booking-link` is over 16 KB |
 | `/problems/service-unavailable` | 503 | Gateway (C8), C1 (search-service) | The routed service cannot be reached or has no free connection; on `GET /offers/{offerId}` and `POST /offers/{offerId}/booking-link`, the store of search-service does not answer |
 | `/problems/upstream-timeout` | 504 | Gateway (C8) | The routed service did not answer within the route timeout (13.5 s for search-service) |
-| `/problems/offer-unavailable` | 410 | C1 (search-service), C2, C4 | C1: the stored search is gone, does not hold the offer, or was made for other passengers; for a booking link, also when the provider no longer knows the offer. C2, C4: the offer no longer exists at the provider |
+| `/problems/offer-unavailable` | 410 | C1 (search-service), C2, C4 | C1: the stored search is gone, does not hold the offer, or was made for other passengers; for a booking link, and for the details of a provider asked live, also when the provider no longer knows the offer. C2, C4: the offer no longer exists at the provider |
 | `/problems/seat-unavailable` | 409 | C2, C4 | A requested seat is taken; `seats[]` names them (FR10.3) |
 | `/problems/invalid-booking-state` | 409 | C4 | The action is not allowed in the current state |
 | `/problems/payment-in-progress` | 409 | C4 | Cancel while `PAYMENT_PENDING` |
@@ -60,7 +63,7 @@ Correlation ID rules:
 | Caller to callee | Timeout | Answer on expiry |
 | --- | --- | --- |
 | provider adapter to its provider | Ignav: 12 s for a search, 6 s for a booking link | `502 /problems/provider-error` |
-| search-service to a provider adapter (C2) | Ignav: 12.3 s for a search, 6.3 s for a booking link | the provider counts as failed; with no provider left, `503 /problems/no-provider-available` |
+| search-service to a provider adapter (C2) | Ignav: 12.3 s for a search, 6.3 s for a booking link. SerpApi and SkyRoute Air: 4 s for a search. SkyRoute Air: 4 s for the live check of an offer. The time of a search includes one repeated call | the provider counts as failed; with no provider left, `503 /problems/no-provider-available` |
 | api-gateway to search-service | 13.5 s | `504 /problems/upstream-timeout` |
 | api-gateway to any other service | 4 s | `504 /problems/upstream-timeout` |
 | api-gateway, search-service unreachable or no free connection | 1 s to connect, 500 ms for a free connection | `503 /problems/service-unavailable` |

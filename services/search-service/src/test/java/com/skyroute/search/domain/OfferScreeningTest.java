@@ -10,10 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.skyroute.search.domain.RawOffer.RawSegment;
 import com.skyroute.search.domain.RawOffer.RawSlice;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,7 +31,7 @@ class OfferScreeningTest {
 
     @Test
     void keepsAGoodOfferWithEverythingTheProviderSent() {
-        OfferScreening.Result result = OfferScreening.screen(List.of(GOOD), RATES);
+        OfferScreening.Result result = OfferScreening.screen(Provider.IGNAV, List.of(GOOD), RATES);
 
         assertThat(result.leftOut()).isEmpty();
         ProviderOffer offer = result.usable().getFirst();
@@ -45,7 +47,7 @@ class OfferScreeningTest {
     @ParameterizedTest
     @MethodSource("brokenOffers")
     void leavesOutABrokenOfferWithItsReasonAndKeepsTheGoodOne(RawOffer broken, LeftOutReason reason) {
-        OfferScreening.Result result = OfferScreening.screen(Arrays.asList(broken, GOOD), RATES);
+        OfferScreening.Result result = OfferScreening.screen(Provider.IGNAV, Arrays.asList(broken, GOOD), RATES);
 
         assertThat(result.usable()).extracting(ProviderOffer::providerOfferId).containsExactly("ign-001");
         assertThat(result.leftOut()).containsExactly(Map.entry(reason, 1));
@@ -84,7 +86,8 @@ class OfferScreeningTest {
 
     @Test
     void keepsTheFirstOfTwoOffersWithTheSameId() {
-        OfferScreening.Result result = OfferScreening.screen(List.of(GOOD, rawOffer("ign-001", "5.00", "USD")), RATES);
+        OfferScreening.Result result =
+                OfferScreening.screen(Provider.IGNAV, List.of(GOOD, rawOffer("ign-001", "5.00", "USD")), RATES);
 
         assertThat(result.usable())
                 .singleElement()
@@ -107,7 +110,7 @@ class OfferScreeningTest {
     void removesAnUnsafeBookingLinkAndKeepsTheOffer(String link) {
         RawOffer raw = new RawOffer("x", "10", "USD", "REDIRECT", link, null, List.of(SLICE));
 
-        OfferScreening.Result result = OfferScreening.screen(List.of(raw), RATES);
+        OfferScreening.Result result = OfferScreening.screen(Provider.IGNAV, List.of(raw), RATES);
 
         assertThat(result.usable())
                 .singleElement()
@@ -120,11 +123,67 @@ class OfferScreeningTest {
         RawOffer good = rawOfferWithToken("good", "10", "marker-token");
         RawOffer broken = rawOfferWithToken("broken", "10", "t".repeat(2049));
 
-        OfferScreening.Result result = OfferScreening.screen(List.of(good, broken), RATES);
+        OfferScreening.Result result = OfferScreening.screen(Provider.IGNAV, List.of(good, broken), RATES);
 
         assertThat(result.usable()).hasSize(2);
         assertThat(result.usable().getFirst().bookingToken().value()).isEqualTo("marker-token");
         assertThat(result.usable().getLast().bookingToken()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a/b", "../b", "a.b", "a b", "a?b"})
+    void leavesOutAnOfferOfSkyRouteAirWhoseIdCannotBePartOfAnAddress(String id) {
+        List<RawOffer> offers = List.of(rawOffer(id, "10", "USD"), rawOffer("FL-7_a", "10", "USD"));
+
+        OfferScreening.Result result = OfferScreening.screen(Provider.SKYROUTE_AIR, offers, RATES);
+
+        assertThat(result.usable()).extracting(ProviderOffer::providerOfferId).containsExactly("FL-7_a");
+        assertThat(result.leftOut()).containsExactly(Map.entry(LeftOutReason.OFFER_ID, 1));
+        assertThat(OfferScreening.screen(Provider.SERPAPI, offers, RATES).usable())
+                .hasSize(2);
+    }
+
+    @Test
+    void keepsThe200CheapestUsableOffersComparedInOneCurrency() {
+        List<RawOffer> offers = new ArrayList<>();
+        offers.add(rawOffer("broken", "ten", "USD"));
+        // 360 EUR are 400 USD: dearer than every other offer although its number is lower.
+        offers.add(rawOffer("euros", "360", "EUR"));
+        // 400,000 COP are 100 USD: the cheapest although its number is the highest.
+        offers.add(rawOffer("pesos", "400000", "COP"));
+        IntStream.range(0, 200).forEach(i -> offers.add(rawOffer("o" + i, Integer.toString(399 - i), "USD")));
+
+        OfferScreening.Result result = OfferScreening.screen(Provider.IGNAV, offers, RATES);
+
+        assertThat(result.usable())
+                .hasSize(200)
+                .extracting(ProviderOffer::providerOfferId)
+                .contains("pesos", "o1", "o199")
+                .doesNotContain("euros", "o0", "broken");
+        assertThat(result.leftOut())
+                .containsOnly(Map.entry(LeftOutReason.OVER_LIMIT, 2), Map.entry(LeftOutReason.PRICE, 1));
+    }
+
+    @Test
+    void whichOf201OffersWithTheSamePriceStaysDoesNotDependOnTheirOrder() {
+        List<RawOffer> offers = IntStream.range(100, 301)
+                .mapToObj(i -> rawOffer("o" + i, "10", "USD"))
+                .toList();
+
+        assertThat(idsOf(offers)).hasSize(200).doesNotContain("o300");
+        assertThat(idsOf(offers.reversed())).containsExactlyInAnyOrderElementsOf(idsOf(offers));
+    }
+
+    @Test
+    void keepsTheOrderInWhichTheOffersCame() {
+        assertThat(idsOf(List.of(rawOffer("b", "20", "USD"), rawOffer("c", "10", "USD"), rawOffer("a", "15", "USD"))))
+                .containsExactly("b", "c", "a");
+    }
+
+    private static List<String> idsOf(List<RawOffer> offers) {
+        return OfferScreening.screen(Provider.IGNAV, offers, RATES).usable().stream()
+                .map(ProviderOffer::providerOfferId)
+                .toList();
     }
 
     private static RawOffer withType(String bookingType) {

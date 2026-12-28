@@ -1,0 +1,120 @@
+{
+  "provider": "SERPAPI",
+  "realCall": false,
+  "offers": [
+    {
+      "providerOfferId": "stand-in-serpapi-round-trip-1",
+      "price": {
+        "amount": "1795.60",
+        "currency": "USD"
+      },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/stand-in-serpapi/round-trip-1",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "MAD",
+          "durationMinutes": 645,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "IB",
+              "carrierName": "Iberia",
+              "flightNumber": "IB6586",
+              "origin": "BOG",
+              "destination": "MAD",
+              "departure": "2027-01-20T15:35",
+              "arrival": "2027-01-21T08:20",
+              "aircraft": "A350"
+            }
+          ]
+        },
+        {
+          "origin": "MAD",
+          "destination": "BOG",
+          "durationMinutes": 660,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "IB",
+              "carrierName": "Iberia",
+              "flightNumber": "IB6585",
+              "origin": "MAD",
+              "destination": "BOG",
+              "departure": "2027-02-01T12:00",
+              "arrival": "2027-02-01T17:00",
+              "aircraft": "A350"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "providerOfferId": "stand-in-serpapi-round-trip-2",
+      "price": {
+        "amount": "1490.00",
+        "currency": "USD"
+      },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/stand-in-serpapi/round-trip-2",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "BCN",
+          "durationMinutes": 1050,
+          "stops": 1,
+          "segments": [
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH541",
+              "origin": "BOG",
+              "destination": "FRA",
+              "departure": "2027-01-20T21:50",
+              "arrival": "2027-01-21T14:30",
+              "aircraft": "B744"
+            },
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH1138",
+              "origin": "FRA",
+              "destination": "BCN",
+              "departure": "2027-01-21T19:20",
+              "arrival": "2027-01-21T21:20",
+              "aircraft": "A320"
+            }
+          ]
+        },
+        {
+          "origin": "BCN",
+          "destination": "BOG",
+          "durationMinutes": 1085,
+          "stops": 1,
+          "segments": [
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH1129",
+              "origin": "BCN",
+              "destination": "FRA",
+              "departure": "2027-02-01T06:20",
+              "arrival": "2027-02-01T08:30",
+              "aircraft": "A320"
+            },
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH542",
+              "origin": "FRA",
+              "destination": "BOG",
+              "departure": "2027-02-01T13:00",
+              "arrival": "2027-02-01T18:25",
+              "aircraft": "B744"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

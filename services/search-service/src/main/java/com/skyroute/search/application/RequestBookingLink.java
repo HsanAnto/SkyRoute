@@ -8,12 +8,15 @@ import com.skyroute.search.application.ProviderSearchPort.CallPlace;
 import com.skyroute.search.domain.BookingLink;
 import com.skyroute.search.domain.OfferId;
 import com.skyroute.search.domain.PressOutcome;
+import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderOffer;
 import com.skyroute.search.domain.ProviderProfile;
 import com.skyroute.search.domain.QuotaPeriods;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
@@ -34,17 +37,11 @@ public class RequestBookingLink {
 
     private static final Duration BETWEEN_LOOKS = Duration.ofMillis(100);
 
-    /** Waits; a waiting press runs on a virtual thread, so that no thread of the machine waits with it. */
-    @FunctionalInterface
-    public interface Sleeper {
-        void sleep(Duration duration) throws InterruptedException;
-    }
-
-    private final ProviderProfile profile;
-    private final ProviderSearchPort provider;
+    private final Map<Provider, Site> sites;
     private final BookingLinksPort links;
     private final QuotaPort quota;
     private final LinkMetricsPort metrics;
+    private final Duration linkTimeout;
     private final Duration runningFor;
     private final Duration lastLook;
     private final Clock clock;
@@ -53,13 +50,13 @@ public class RequestBookingLink {
     private final Supplier<String> holders;
 
     /**
+     * @param sites the active providers
      * @param linkTimeout longest time for the call; the life of a claim and the last look follow from it
      * @param holders gives every press its own name
      */
     @SuppressWarnings("java:S107") // one parameter per port; a holder object would only hide them
     public RequestBookingLink(
-            ProviderProfile profile,
-            ProviderSearchPort provider,
+            Collection<Site> sites,
             BookingLinksPort links,
             QuotaPort quota,
             LinkMetricsPort metrics,
@@ -68,11 +65,11 @@ public class RequestBookingLink {
             LongSupplier nanoTime,
             Sleeper sleeper,
             Supplier<String> holders) {
-        this.profile = profile;
-        this.provider = provider;
+        this.sites = Site.byProvider(sites);
         this.links = links;
         this.quota = quota;
         this.metrics = metrics;
+        this.linkTimeout = linkTimeout;
         this.runningFor = linkTimeout.plus(CLAIM_AFTER_LIMIT);
         this.lastLook = linkTimeout.plus(LAST_LOOK_AFTER_LIMIT);
         this.clock = clock;
@@ -83,7 +80,7 @@ public class RequestBookingLink {
 
     /**
      * @return the link, or nothing when the provider has no suitable one
-     * @throws OfferNotFoundException if the text is not an offer ID of the active provider
+     * @throws OfferNotFoundException if the text is not an offer ID of an active provider whose searches are stored
      * @throws OfferGoneException if the offer is no longer stored, or the provider no longer knows it
      * @throws ProviderPausedException if the provider reached one of its usage limits
      * @throws NoProviderAvailableException if the lookup failed or could not start
@@ -91,9 +88,13 @@ public class RequestBookingLink {
      */
     public Optional<BookingLink> press(String offerId) {
         OfferId id = OfferId.read(offerId)
-                .filter(read -> read.provider() == profile.provider() && read.searchFingerprint() != null)
+                .filter(read -> read.searchFingerprint() != null)
                 .orElseThrow(OfferNotFoundException::new);
-        Press ended = metrics.measure(profile.provider(), () -> run(id));
+        Site site = sites.get(id.provider());
+        if (site == null || !site.profile().stored()) {
+            throw new OfferNotFoundException();
+        }
+        Press ended = metrics.measure(id.provider(), () -> run(site, id));
         return switch (ended.outcome().answer()) {
             case LINK_RESULT -> Optional.ofNullable(ended.link());
             case PROVIDER_PAUSED -> throw new ProviderPausedException();
@@ -104,13 +105,14 @@ public class RequestBookingLink {
         };
     }
 
-    private Press run(OfferId id) {
+    private Press run(Site site, OfferId id) {
         long started = nanoTime.getAsLong();
         try {
             return links.read(id)
                     .flatMap(stored -> stored.search()
                             .offer(id.providerOfferId())
-                            .map(offer -> known(stored, offer).orElseGet(() -> claim(id, stored, offer, started))))
+                            .map(offer ->
+                                    known(stored, offer).orElseGet(() -> claim(site, id, stored, offer, started))))
                     .orElseGet(() -> own(PressOutcome.GONE));
         } catch (StoreUnavailableException e) {
             return own(PressOutcome.STORE_DOWN);
@@ -129,12 +131,12 @@ public class RequestBookingLink {
         return offer.linkOnRequest() ? Optional.empty() : Optional.of(own(PressOutcome.NONE));
     }
 
-    private Press claim(OfferId id, StoredOffer stored, ProviderOffer offer, long started) {
+    private Press claim(Site site, OfferId id, StoredOffer stored, ProviderOffer offer, long started) {
         LinkKey key = new LinkKey(id, stored.search().storingId());
         String holder = holders.get();
         Optional<State> taken = links.take(key, holder, runningFor);
         if (taken.isEmpty()) {
-            return lookUp(key, holder, offer, stored.search().expiresAt());
+            return lookUp(site, key, holder, offer, stored.search().expiresAt());
         }
         StoredLink link = taken.get().link();
         return link != null && link.storingId().equals(key.storingId())
@@ -143,10 +145,10 @@ public class RequestBookingLink {
     }
 
     /** The holder's part. Its claim is ended whatever happens, so that nobody waits for a press that stopped. */
-    private Press lookUp(LinkKey key, String holder, ProviderOffer offer, Instant expiresAt) {
+    private Press lookUp(Site site, LinkKey key, String holder, ProviderOffer offer, Instant expiresAt) {
         Attempt attempt = new Attempt(own(PressOutcome.FAILED), null, null);
         try {
-            attempt = attempt(offer);
+            attempt = attempt(site, offer);
         } finally {
             end(attempt, key, holder, expiresAt);
         }
@@ -165,8 +167,9 @@ public class RequestBookingLink {
         }
     }
 
-    private Attempt attempt(ProviderOffer offer) {
-        Optional<CallPlace> free = provider.takePlace();
+    private Attempt attempt(Site site, ProviderOffer offer) {
+        ProviderProfile profile = site.profile();
+        Optional<CallPlace> free = site.port().takePlace();
         if (free.isEmpty()) {
             return Attempt.notCalled(PressOutcome.NO_PLACE);
         }
@@ -184,8 +187,8 @@ public class RequestBookingLink {
         }
     }
 
-    private static LinkLookup call(CallPlace place, ProviderOffer offer, CallAuthorization authorization) {
-        return place.bookingLink(offer.bookingToken(), offer.slices().size(), authorization);
+    private LinkLookup call(CallPlace place, ProviderOffer offer, CallAuthorization authorization) {
+        return place.bookingLink(offer.bookingToken(), offer.slices().size(), authorization, linkTimeout);
     }
 
     /**

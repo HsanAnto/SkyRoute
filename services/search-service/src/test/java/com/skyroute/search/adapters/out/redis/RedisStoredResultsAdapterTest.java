@@ -16,6 +16,7 @@ import com.skyroute.search.support.RedisTestClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -144,7 +145,7 @@ class RedisStoredResultsAdapterTest {
 
         assertThat(store(largest)).isTrue();
 
-        assertThat(StoredSearchFormat.write(largest)).hasSizeBetween(700_000, RedisStoredResultsAdapter.MAX_BYTES);
+        assertThat(client.redis.opsForValue().get(KEY)).hasSizeBetween(700_000, RedisStoredResultsAdapter.MAX_BYTES);
         assertThat(results.read(Provider.IGNAV, FINGERPRINT)).contains(largest);
     }
 
@@ -160,6 +161,83 @@ class RedisStoredResultsAdapterTest {
         assertThat(client.failures("store")).isEqualTo(before + 1);
     }
 
+    @Test
+    void aResultMayHaveOneMegabyteAndNotOneByteMore() throws Exception {
+        List<ProviderOffer> offers = new ArrayList<>(IntStream.range(100, 900)
+                .mapToObj(number -> TestData.offerWithToken("ign-" + number, "1000", "t".repeat(1_500)))
+                .toList());
+        while (size(offers) > RedisStoredResultsAdapter.MAX_BYTES - 300) { // room for the last one
+            offers.removeLast();
+        }
+        offers.add(TestData.offerWithToken("ign-last", "1000", "t"));
+        int missing = RedisStoredResultsAdapter.MAX_BYTES - size(offers);
+        offers.set(offers.size() - 1, TestData.offerWithToken("ign-last", "1000", "t".repeat(1 + missing)));
+        assertThat(size(offers)).isEqualTo(RedisStoredResultsAdapter.MAX_BYTES);
+
+        assertThat(store(result(HALF_AN_HOUR, offers))).isTrue();
+        assertThat(client.redis.opsForValue().size(KEY)).isEqualTo(RedisStoredResultsAdapter.MAX_BYTES);
+
+        client.redis.delete(KEY);
+        offers.set(offers.size() - 1, TestData.offerWithToken("ign-last", "1000", "t".repeat(2 + missing)));
+        assertThat(store(result(HALF_AN_HOUR, offers))).isFalse();
+        assertThat(client.redis.hasKey(KEY)).isFalse();
+    }
+
+    private static int size(List<ProviderOffer> offers) {
+        return StoredSearchFormat.write(result(HALF_AN_HOUR, offers), Integer.MAX_VALUE)
+                .orElseThrow()
+                .length;
+    }
+
+    /** Written by the version of phase 1, which may still run when this one starts. */
+    @Test
+    void anEntryOfPhase1IsStillRead() {
+        client.redis
+                .opsForValue()
+                .set(
+                        KEY,
+                        START
+                                + "\"formatVersion\":2,\"passengers\":{\"adults\":2,\"children\":1,\"infants\":0},"
+                                + "\"offers\":[{\"providerOfferId\":\"ign_1\",\"price\":{\"amount\":\"1000.50\","
+                                + "\"currency\":\"USD\"},\"bookingType\":\"REDIRECT\",\"bookingLink\":null,"
+                                + "\"bookingToken\":\"marker-token\",\"slices\":[{\"origin\":\"BOG\","
+                                + "\"destination\":\"MAD\",\"durationMinutes\":645,\"segments\":[{\"carrier\":\"IB\","
+                                + "\"carrierName\":\"Iberia\",\"flightNumber\":\"IB6586\",\"origin\":\"BOG\","
+                                + "\"destination\":\"MAD\",\"departure\":\"2027-01-21T15:35:00\","
+                                + "\"arrival\":\"2027-01-22T08:20:00\",\"aircraft\":null}]}]}]}",
+                        HALF_AN_HOUR);
+
+        StoredResult read = results.read(Provider.IGNAV, FINGERPRINT).orElseThrow();
+
+        assertThat(read.storingId()).isEqualTo(TestData.STORING_ID);
+        assertThat(read.passengers()).isEqualTo(PASSENGERS);
+        assertThat(read.offers()).singleElement().satisfies(offer -> {
+            assertThat(offer.price().amountAsString()).isEqualTo("1000.50");
+            assertThat(offer.bookingToken().value()).isEqualTo("marker-token");
+            assertThat(offer.slices().getFirst().segments().getFirst().flightNumber())
+                    .isEqualTo("IB6586");
+        });
+    }
+
+    @Test
+    void twoSitesWithTheSameSearchHaveTheirOwnEntries() throws Exception {
+        StoredResult ignav = result(HALF_AN_HOUR, List.of(TestData.offer("same", "1000", "USD")));
+        StoredResult serpApi = result(HALF_AN_HOUR, List.of(TestData.offer("same", "980", "USD")));
+        String otherKey = "search:v2:SERPAPI:" + FINGERPRINT;
+        try {
+            store(ignav);
+            assertThat(results.read(Provider.SERPAPI, FINGERPRINT)).isEmpty();
+            assertThat(results.store(Provider.SERPAPI, FINGERPRINT, serpApi).get(1, TimeUnit.SECONDS))
+                    .isTrue();
+
+            assertThat(results.read(Provider.IGNAV, FINGERPRINT)).contains(ignav);
+            assertThat(results.read(Provider.SERPAPI, FINGERPRINT)).contains(serpApi);
+            assertThat(client.redis.hasKey(otherKey)).isTrue();
+        } finally {
+            client.redis.delete(otherKey);
+        }
+    }
+
     private static ProviderOffer largestOffer(int number) {
         RawSegment segment = new RawSegment(
                 "IB", "n".repeat(60), "IB6586", "BOG", "MAD", "2027-01-21T15:35", "2027-01-22T08:20", "a".repeat(60));
@@ -172,7 +250,9 @@ class RedisStoredResultsAdapterTest {
                 null,
                 "t".repeat(2_048),
                 List.of(slice, slice));
-        return OfferScreening.screen(List.of(raw), TestData.RATES).usable().getFirst();
+        return OfferScreening.screen(Provider.IGNAV, List.of(raw), TestData.RATES)
+                .usable()
+                .getFirst();
     }
 
     private static StoredResult result(Duration life, List<ProviderOffer> offers) {

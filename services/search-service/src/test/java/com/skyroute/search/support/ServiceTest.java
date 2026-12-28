@@ -37,7 +37,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The whole service over HTTP, with WireMock as provider-ignav and a real Redis. */
+/** The whole service over HTTP, with WireMock as provider-ignav, the only active provider, and a real
+ * Redis. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @AutoConfigureTracing
@@ -77,6 +78,8 @@ public abstract class ServiceTest {
     @DynamicPropertySource
     static void addresses(DynamicPropertyRegistry registry) {
         registry.add("skyroute.search.ignav.base-url", ADAPTER::baseUrl);
+        // The tests of one class share the service, so failures of one must not open the circuit for the next.
+        registry.add("skyroute.search.circuit.calls-observed", () -> 10_000);
         registry.add("spring.data.redis.host", () -> RedisContainers.shared().getHost());
         registry.add("spring.data.redis.port", () -> RedisContainers.shared().getMappedPort(RedisContainers.PORT));
     }

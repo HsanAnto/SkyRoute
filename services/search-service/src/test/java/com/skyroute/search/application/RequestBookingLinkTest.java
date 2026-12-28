@@ -10,6 +10,7 @@ import com.skyroute.search.domain.BookingLink;
 import com.skyroute.search.domain.BookingToken;
 import com.skyroute.search.domain.ClaimState;
 import com.skyroute.search.domain.OfferId;
+import com.skyroute.search.domain.Passengers;
 import com.skyroute.search.domain.PressOutcome;
 import com.skyroute.search.domain.PressOutcome.Answer;
 import com.skyroute.search.domain.Provider;
@@ -46,10 +47,14 @@ class RequestBookingLinkTest {
     private static final String STORING = "storing-1";
     private static final String FINGERPRINT = new SearchKey(Provider.IGNAV, TestData.REQUEST).fingerprint();
     private static final OfferId OFFER_ID = new OfferId(Provider.IGNAV, "ign-001", FINGERPRINT);
+    private static final OfferId SERPAPI_OFFER =
+            new OfferId(Provider.SERPAPI, "serp-001", new SearchKey(Provider.SERPAPI, TestData.REQUEST).fingerprint());
     private static final BookingLink LINK = new BookingLink("https://www.example.com/book");
 
     private final List<String> events = new ArrayList<>();
     private final FakeProvider provider = new FakeProvider();
+    private final FakeProvider serpApi = new FakeProvider();
+    private final FakeProvider air = new FakeProvider();
     private final FakeLinks links = new FakeLinks();
     private final FakeQuota quota = new FakeQuota();
     private final FakeMetrics metrics = new FakeMetrics();
@@ -123,12 +128,36 @@ class RequestBookingLinkTest {
     void aTextThatIsNotAnOfferIdIsNotFoundAndNotCounted(String text) {
         assertThatThrownBy(() -> request.press(text)).isInstanceOf(OfferNotFoundException.class);
 
-        assertThatThrownBy(() -> request.press(new OfferId(Provider.SERPAPI, "x", FINGERPRINT).text()))
+        // Never stored, so it has no link to ask for, whatever its ID says.
+        assertThatThrownBy(() -> request.press(new OfferId(Provider.SKYROUTE_AIR, "x", FINGERPRINT).text()))
                 .isInstanceOf(OfferNotFoundException.class);
         assertThatThrownBy(() -> request.press(new OfferId(Provider.IGNAV, "x", null).text()))
                 .isInstanceOf(OfferNotFoundException.class);
         assertThat(events).isEmpty();
         assertThat(metrics.last).isNull();
+    }
+
+    @Test
+    void anOfferOfASiteThatIsSwitchedOffIsNotFound() {
+        RequestBookingLink onlyIgnav = with(LINK_TIMEOUT, List.of(new Site(FakeSite.ignav(), provider)));
+
+        assertThatThrownBy(() -> onlyIgnav.press(SERPAPI_OFFER.text())).isInstanceOf(OfferNotFoundException.class);
+        assertThat(events).isEmpty();
+    }
+
+    /** The ID of another site of a card works like the ID of a card (BR4.3). */
+    @Test
+    void theSiteOfTheOfferIsAskedAndItsAllowanceIsUsed() {
+        links.expected = SERPAPI_OFFER;
+        links.search = storedWith(offerWithToken("serp-001", "10", "token-9"));
+
+        assertThat(request.press(SERPAPI_OFFER.text())).contains(LINK);
+
+        assertThat(events).contains("call token-9 slices=1");
+        assertThat(serpApi.authorization).isEqualTo(new Reservation(Provider.SERPAPI, QuotaPeriods.at(NOW)));
+        assertThat(quota.settled).isEqualTo(serpApi.authorization);
+        assertThat(provider.authorization).isNull();
+        assertThat(metrics.provider).isEqualTo(Provider.SERPAPI);
     }
 
     // ---- the press that makes the call
@@ -397,11 +426,18 @@ class RequestBookingLinkTest {
     }
 
     private RequestBookingLink with(Duration linkTimeout) {
+        return with(
+                linkTimeout,
+                List.of(
+                        new Site(FakeSite.ignav(), provider),
+                        new Site(FakeSite.serpApi(), serpApi),
+                        new Site(FakeSite.skyRouteAir(), air)));
+    }
+
+    private RequestBookingLink with(Duration linkTimeout, List<Site> sites) {
         int[] presses = {0};
         return new RequestBookingLink(
-                new ProviderProfile(
-                        Provider.IGNAV, Duration.ofSeconds(4), Duration.ofMinutes(30), 1000, 0, null, 30, 30, 90),
-                provider,
+                sites,
                 links,
                 quota,
                 metrics,
@@ -428,6 +464,7 @@ class RequestBookingLinkTest {
     private final class FakeLinks implements BookingLinksPort {
 
         private StoredResult search = storedWith(offerWithToken("ign-001", "10", "token-1"));
+        private OfferId expected = OFFER_ID;
         private StoredLink storedLink;
         /** What another press left; {@code null} when the claim is free. */
         private State taken;
@@ -443,7 +480,7 @@ class RequestBookingLinkTest {
         @Override
         public Optional<StoredOffer> read(OfferId offerId) {
             events.add("read");
-            assertThat(offerId).isEqualTo(OFFER_ID);
+            assertThat(offerId).isEqualTo(expected);
             if (readDown) {
                 throw new StoreUnavailableException("down", null);
             }
@@ -453,7 +490,7 @@ class RequestBookingLinkTest {
         @Override
         public Optional<State> take(LinkKey key, String holder, Duration runningFor) {
             events.add("take " + holder + " for " + runningFor);
-            assertThat(key).isEqualTo(new LinkKey(OFFER_ID, STORING));
+            assertThat(key).isEqualTo(new LinkKey(expected, STORING));
             if (takeDown) {
                 throw new StoreUnavailableException("down", null);
             }
@@ -496,18 +533,23 @@ class RequestBookingLinkTest {
             }
             return Optional.of(new CallPlace() {
                 @Override
-                public ProviderAnswer search(SearchRequest request, CallAuthorization given) {
+                public ProviderAnswer search(SearchRequest request, CallAuthorization given, Duration limit) {
                     throw new AssertionError("a press never searches");
                 }
 
                 @Override
-                public LinkLookup bookingLink(BookingToken token, int slices, CallAuthorization given) {
+                public LinkLookup bookingLink(BookingToken token, int slices, CallAuthorization given, Duration limit) {
                     events.add("call " + token.value() + " slices=" + slices);
                     authorization = given;
                     if (error != null) {
                         throw error;
                     }
                     return lookup;
+                }
+
+                @Override
+                public LiveCheck liveOffer(String id, Passengers passengers, CallAuthorization given, Duration limit) {
+                    throw new AssertionError("never asked live");
                 }
 
                 @Override
@@ -549,9 +591,11 @@ class RequestBookingLinkTest {
     private static final class FakeMetrics implements LinkMetricsPort {
 
         private String last;
+        private Provider provider;
 
         @Override
-        public Press measure(Provider provider, Supplier<Press> press) {
+        public Press measure(Provider asked, Supplier<Press> press) {
+            provider = asked;
             Press ended = press.get();
             last = ended.outcome() + " waited=" + ended.waited();
             return ended;

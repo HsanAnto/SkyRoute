@@ -1,0 +1,6 @@
+{
+  "type": "/problems/offer-unavailable",
+  "title": "Offer unavailable",
+  "status": 410,
+  "detail": "The stand-in sells no such offer."
+}

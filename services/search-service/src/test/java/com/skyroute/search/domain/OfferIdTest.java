@@ -26,7 +26,7 @@ class OfferIdTest {
 
     @Test
     void theLongestIdFitsIn512Characters() {
-        OfferId id = new OfferId(Provider.SKYROUTE_AIR, "~".repeat(256), FINGERPRINT);
+        OfferId id = new OfferId(Provider.SKYROUTE_AIR, "_".repeat(256), FINGERPRINT);
 
         assertThat(id.text()).hasSizeLessThanOrEqualTo(OfferId.MAX_LENGTH);
         assertThat(OfferId.read(id.text())).contains(id);
@@ -66,6 +66,25 @@ class OfferIdTest {
 
         assertThat(text).hasSizeGreaterThan(OfferId.MAX_LENGTH);
         assertThat(OfferId.read(text)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a/b", "a.b", "..", "a b", "a%2Fb", "a?b", "vuelo:1"})
+    void anIdOfSkyRouteAirWithAnythingButLettersDigitsHyphenAndUnderscoreIsNotRead(String providerOfferId) {
+        assertThat(OfferId.read(encode("SKYROUTE_AIR.." + providerOfferId))).isEmpty();
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new OfferId(Provider.SKYROUTE_AIR, providerOfferId, null));
+        assertThat(new OfferId(Provider.SERPAPI, providerOfferId, FINGERPRINT).providerOfferId())
+                .isEqualTo(providerOfferId);
+    }
+
+    @Test
+    void anIdOfSkyRouteAirHasAtMost256Characters() {
+        String longest = "aZ09-_".repeat(43).substring(0, 256);
+
+        assertThat(OfferId.read(new OfferId(Provider.SKYROUTE_AIR, longest, null).text()))
+                .isPresent();
+        assertThatIllegalArgumentException().isThrownBy(() -> new OfferId(Provider.SKYROUTE_AIR, longest + "a", null));
     }
 
     @Test

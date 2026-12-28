@@ -1,7 +1,7 @@
 # ADR 0007 - Provider quotas enforced in search-service
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment", "Addition" and "Second amendment") and 2026-12-28 (see "Calls already used")
+**Date:** 2026-12-21, amended 2026-12-22 (see "Amendment", "Addition" and "Second amendment") and 2026-12-28 (see "Calls already used" and "Retry and sites without a limit")
 
 ## Context
 The real providers have small free allowances: Ignav gives 1,000 requests in total (a one-time allowance, not monthly) and SerpApi 250 searches per month. The project spends nothing on providers, so each real provider also needs a daily cap. A provider skipped for quota must still appear in the search answer as `SKIPPED_QUOTA`, and only successful real calls may count: cache hits and WireMock answers must not use the allowance.
@@ -38,6 +38,13 @@ Alternative rejected: giving back error statuses such as 429 or 500, which Ignav
 The lifetime counter can hold fewer calls than Ignav has received: calls were made outside SkyRoute, or the data of Redis was lost. The setting `IGNAV_CALLS_ALREADY_USED` (default 0) holds the difference, and the lifetime use is the counter **plus** the setting everywhere: in the check of the 90% cut-off, in the metric and in the README. The check stays one step in Redis, which receives the cut-off minus the setting. The setting is never written to Redis and does not touch the monthly, daily and failed counts.
 
 This replaces the documented manual reset procedure of the counter named below. Alternative rejected: writing the counter by hand, because nobody sees afterwards that it was done, and doing it twice counts the same calls twice.
+
+## Retry and sites without a limit (2026-12-28, u7-multi-provider-search)
+A search call that failed fast is repeated once. The first call is settled before the second one is reserved, and the second reserves and settles like any other call, so a retry can never pass a limit and both calls count when both were sent. When the limit is reached between the two, the site keeps the result of the first call.
+
+A site without a limit (SkyRoute Air) reserves nothing, so it is also called when Redis cannot be reached.
+
+Alternative rejected: one reservation for both calls, because the second real call would not be counted.
 
 ## Consequences
 - Positive: one place decides which providers are called, so a skip costs no network call; the provider status in the search answer and the quota metrics read the same counters.

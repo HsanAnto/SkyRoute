@@ -124,12 +124,12 @@ Every timeout is a total time, connection included, and each inner limit fires b
 | gateway to `search-service` | 13.5 s | 0 | No |
 | gateway to each other service | 4 s | 0 | No |
 | search (whole fan-out) | 13.1 s for the answer; 7.3 s for a booking link | - | - |
-| search to each provider | Ignav: 12.3 s for a search, 6.3 s for a booking link. The other providers: 4 s planned, set with them in phase 2 | 1 for a search, inside its budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout | Yes, per provider |
+| search to each provider | Ignav: 12.3 s for a search, 6.3 s for a booking link. SerpApi and SkyRoute Air: 4 s for a search. SkyRoute Air: 4 s for the live details of an offer | 1 for a search, 200 ms after a failure (no connection, connection lost before the whole answer arrived, or HTTP 5xx) within the first 2 s, inside the same budget; never when a connected provider does not answer in time, and none for links and live details | Yes, per provider: opens when half of the last 10 calls failed, for 30 s, then one trial call |
 | adapter to its external provider (or WireMock) | Ignav: 12 s for a search, 6 s for a booking link | 0 | No |
 | booking to skyroute-air | 2 s | 0 (operations use the booking ID as idempotency key), except ticketing: up to 2 retries after 1 s and 2 s, within the 30 s payment grace | Yes |
 | booking to payment | 3 s | 1, with the same idempotency key | Yes |
 
-Phase 0 applies the timeouts only. Retries and circuit breakers arrive with Resilience4j in phase 2 (F2-3) for search, and in phase 3 for the booking calls.
+The search has its retry and its circuit breakers since phase 2 (F2-3): the circuit breaker and the time limit are those of Resilience4j, the retry is code of `search-service`, because each attempt reserves its own call. The booking calls get theirs in phase 3.
 
 When the gateway cannot get an answer from a service it answers with Problem Details itself: `504 /problems/upstream-timeout` when the service did not answer within the route timeout, `503 /problems/service-unavailable` when it could not be reached.
 

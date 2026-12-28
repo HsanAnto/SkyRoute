@@ -12,7 +12,10 @@ servers:
 paths:
   /offers/search:
     post:
-      summary: Search this provider (called by SearchService with a budget of 12.3 s for Ignav)
+      summary: Search this provider (called by SearchService with a budget of 12.3 s for IGNAV and 4 s for SERPAPI and SKYROUTE_AIR)
+      description: >-
+        When a call fails within 2 s (no connection, connection lost or a 5xx), the caller may repeat it
+        once, with the time that is left of the budget. Each call counts for itself.
       operationId: searchOffers
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -98,14 +101,16 @@ paths:
       summary: Re-check price and availability, only for providers asked live
       description: >-
         Used by C1 `GET /offers/{offerId}` only for a provider whose results are never stored
-        (SKYROUTE_AIR, phase 2). For the others search-service answers from the stored search and does
-        not call the adapter.
+        (SKYROUTE_AIR), with a budget of 4 s and never repeated. For the others search-service answers
+        from the stored search and does not call the adapter.
       operationId: recheckOffer
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
         - name: providerOfferId
           in: path
           required: true
+          description: >-
+            For SKYROUTE_AIR only letters, digits, `-` and `_`; anything else is not asked for
           schema: { type: string }
         - name: adults
           in: query
@@ -120,11 +125,32 @@ paths:
       responses:
         '200':
           description: The offer with a fresh price
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderOffer' }
+        '400':
+          description: Problem Details, /problems/validation
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '410':
           description: Problem Details, /problems/offer-unavailable
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: Problem Details, /problems/provider-error
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /holds:
     post:
       summary: Hold every seat of a booking, all or nothing (DIRECT only; FR10.3, ADR-003)
@@ -244,7 +270,9 @@ components:
           minLength: 1
           maxLength: 256
           pattern: '^[\x20-\x7E]+$'
-          description: printable ASCII, unique within one answer
+          description: >-
+            printable ASCII, unique within one answer; for SKYROUTE_AIR only letters, digits, `-` and `_`,
+            because it becomes part of an address
         price:
           $ref: '#/components/schemas/Money'
           description: >-
@@ -260,7 +288,13 @@ components:
           description: >-
             printable ASCII; present when the link is asked for with `POST /offers/booking-link`. It stays
             between the adapter and search-service and never reaches the browser
-        slices: { type: array, description: same Slice shape as C1 }
+        slices:
+          type: array
+          description: >-
+            same Slice shape as C1. In every segment `carrier` is the two-character IATA code in capitals of
+            the airline the ticket is sold under, and `flightNumber` is that code followed by the number, no
+            space (`IB6588`). An offer in another form is shown, but never joined with the same flight of
+            another provider
         baggage: { type: object }
     ProviderSearchResult:
       type: object

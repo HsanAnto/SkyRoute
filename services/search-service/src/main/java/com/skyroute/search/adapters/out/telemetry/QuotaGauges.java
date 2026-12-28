@@ -2,17 +2,21 @@ package com.skyroute.search.adapters.out.telemetry;
 
 import com.skyroute.search.application.QuotaLimit;
 import com.skyroute.search.application.StoreUnavailableException;
+import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,22 +37,33 @@ public class QuotaGauges implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(QuotaGauges.class);
 
-    private final ProviderProfile profile;
-    private final Supplier<Map<QuotaLimit, Long>> counters;
-    private volatile Map<QuotaLimit, Long> lastRead = Map.of();
+    private final List<Provider> metered;
+    private final Function<Provider, Map<QuotaLimit, Long>> counters;
+    private final Map<Provider, Map<QuotaLimit, Long>> lastRead = new ConcurrentHashMap<>();
     private volatile ScheduledExecutorService schedule;
 
-    /** @param counters reads the calls counted now against each limit of the provider */
-    public QuotaGauges(ProviderProfile profile, Supplier<Map<QuotaLimit, Long>> counters, MeterRegistry meters) {
-        this.profile = profile;
+    /**
+     * @param profiles the active providers; those without a limit have no gauges
+     * @param counters reads the calls counted now against each limit of a provider
+     */
+    public QuotaGauges(
+            List<ProviderProfile> profiles, Function<Provider, Map<QuotaLimit, Long>> counters, MeterRegistry meters) {
+        this.metered = profiles.stream()
+                .filter(ProviderProfile::metered)
+                .map(ProviderProfile::provider)
+                .toList();
         this.counters = counters;
+        profiles.forEach(profile -> register(meters, profile));
+    }
+
+    private void register(MeterRegistry meters, ProviderProfile profile) {
         Map<QuotaLimit, OptionalLong> cutOffs = new EnumMap<>(QuotaLimit.class);
         cutOffs.put(QuotaLimit.LIFETIME, profile.lifetimeCutOff());
         cutOffs.put(QuotaLimit.MONTH, profile.monthCutOff());
         cutOffs.put(QuotaLimit.DAY, profile.dayCutOff());
         cutOffs.put(QuotaLimit.FAILED, profile.failedCutOff());
         cutOffs.forEach((limit, cutOff) -> cutOff.ifPresent(value -> {
-            register(meters, USED, "Calls counted against a limit", profile, limit, () -> callsCounted(limit));
+            register(meters, USED, "Calls counted against a limit", profile, limit, () -> callsCounted(profile, limit));
             register(meters, CUT_OFF, "Calls a limit allows", profile, limit, () -> value);
         }));
     }
@@ -68,8 +83,8 @@ public class QuotaGauges implements SmartLifecycle {
                 .register(meters);
     }
 
-    private double callsCounted(QuotaLimit limit) {
-        Long calls = lastRead.get(limit);
+    private double callsCounted(ProviderProfile profile, QuotaLimit limit) {
+        Long calls = lastRead.getOrDefault(profile.provider(), Map.of()).get(limit);
         if (calls == null) {
             return Double.NaN;
         }
@@ -77,13 +92,17 @@ public class QuotaGauges implements SmartLifecycle {
     }
 
     void refresh() {
+        metered.forEach(provider -> lastRead.put(provider, read(provider)));
+    }
+
+    private Map<QuotaLimit, Long> read(Provider provider) {
         try {
-            lastRead = counters.get();
+            return counters.apply(provider);
         } catch (StoreUnavailableException e) {
-            lastRead = Map.of(); // already logged and counted by the Redis adapter
+            return Map.of(); // already logged and counted by the Redis adapter
         } catch (RuntimeException e) {
-            lastRead = Map.of();
             log.warn("Quota counters not readable", e); // thrown further, it would end the schedule
+            return Map.of();
         }
     }
 

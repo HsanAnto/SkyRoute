@@ -1,0 +1,6 @@
+{
+  "type": "/problems/provider-error",
+  "title": "Provider error",
+  "status": 500,
+  "detail": "The stand-in was told to fail."
+}

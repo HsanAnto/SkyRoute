@@ -1,0 +1,160 @@
+{
+  "mappings": [
+    {
+      "name": "Bogota to Barcelona, round trip: chosen by the return date",
+      "priority": 2,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/offers/search",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "BCN"
+            }
+          },
+          {
+            "matchesJsonPath": "$.returnDate"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offers-round-trip.json"
+      }
+    },
+    {
+      "name": "Bogota to Barcelona, one way",
+      "priority": 3,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/offers/search",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": {
+              "expression": "$.origin",
+              "equalTo": "BOG"
+            }
+          },
+          {
+            "matchesJsonPath": {
+              "expression": "$.destination",
+              "equalTo": "BCN"
+            }
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offers-one-way.json"
+      }
+    },
+    {
+      "name": "Every other route: no offers",
+      "priority": 9,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/offers/search"
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offers-none.json"
+      }
+    },
+    {
+      "name": "The one-way offer as it is now",
+      "priority": 2,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "GET",
+        "urlPath": "/internal/v1/offers/stand-in-air-one-way-1"
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offer-one-way.json"
+      }
+    },
+    {
+      "name": "The round-trip offer as it is now",
+      "priority": 2,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "GET",
+        "urlPath": "/internal/v1/offers/stand-in-air-round-trip-1"
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyFileName": "offer-round-trip.json"
+      }
+    },
+    {
+      "name": "Any other offer is no longer sold",
+      "priority": 9,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "Started",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/internal/v1/offers/[^/]+"
+      },
+      "response": {
+        "status": 410,
+        "fixedDelayMilliseconds": 100,
+        "headers": {
+          "Content-Type": "application/problem+json"
+        },
+        "bodyFileName": "problem-offer-unavailable.json"
+      }
+    },
+    {
+      "name": "Told to fail: every address answers 500 while the scenario is in the state failing",
+      "priority": 1,
+      "scenarioName": "skyroute-air",
+      "requiredScenarioState": "failing",
+      "request": {
+        "method": "ANY",
+        "urlPathPattern": "/internal/v1/.*"
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "Content-Type": "application/problem+json"
+        },
+        "bodyFileName": "problem-failing.json"
+      }
+    }
+  ]
+}

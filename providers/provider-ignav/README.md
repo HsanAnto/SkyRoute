@@ -92,7 +92,7 @@ day that did not use the allowance (settings of `search-service`).
 
 | Action | Calls to Ignav |
 | --- | --- |
-| A search | 1 |
+| A search | 1; 2 when the first fails within 2 s and is repeated |
 | An equal search within 30 minutes, or offer details | 0 |
 | The first press on "Book on..." of an offer | 1 |
 | Another press on the same offer while its search is stored, or many at once | 0 |
@@ -104,11 +104,20 @@ A call counts as soon as it is sent, also when it times out. It is given back on
 
 From `infra/docker-compose/`:
 
-1. Put the key in `.env` as `IGNAV_API_KEY=...`. Git ignores that file.
-2. Compare the usage on Ignav's account page with the lifetime counter, put the difference in `.env` as
+1. Switch the other two sites off, because they are stand-ins and their invented prices would be shown beside real ones.
+   Set `PROVIDER_SERPAPI_ACTIVE=false` and `PROVIDER_SKYROUTE_AIR_ACTIVE=false` in `.env` and create `search-service`
+   again:
+
+   ```bash
+   docker compose --profile apps up -d search-service
+   ```
+
+   Make one search on the page or through the gateway: the `providers` of its answer must list only `IGNAV`.
+2. Put the key in `.env` as `IGNAV_API_KEY=...`. Git ignores that file.
+3. Compare the usage on Ignav's account page with the lifetime counter, put the difference in `.env` as
    `IGNAV_CALLS_ALREADY_USED=...` and create `search-service` again: "Set the calls already used" in
    `services/search-service/README.md`. The counter itself is not written by hand.
-3. Set `IGNAV_REAL_API=true` in `.env` and create the container again. `restart` would keep the old settings:
+4. Set `IGNAV_REAL_API=true` in `.env` and create the container again. `restart` would keep the old settings:
 
    ```bash
    docker compose --profile apps up -d provider-ignav
@@ -117,18 +126,20 @@ From `infra/docker-compose/`:
 
    The log line says whether real calls are on or go to the stand-in.
 
-4. Clear the stored results with the command in `services/search-service/README.md`. Otherwise offers of the stand-in are
+5. Clear the stored results with the command in `services/search-service/README.md`. Otherwise offers of the stand-in are
    shown as real until they expire.
 
 `scripts/verify.sh` and `scripts/measure-search.sh` refuse to run while real calls are on.
 
 ### Turn them off
 
-Set `IGNAV_REAL_API=false` in `.env`, then repeat the commands of steps 3 and 4. The key can stay.
+Set `IGNAV_REAL_API=false` in `.env`, then repeat the commands of steps 4 and 5. The key can stay. Only after
+that, set `PROVIDER_SERPAPI_ACTIVE` and `PROVIDER_SKYROUTE_AIR_ACTIVE` back to `true` and create `search-service` again
+as in step 1.
 
 ### Change the key
 
-Replace it in `.env` and create the container again as in step 3. If it leaked, revoke it on Ignav's site first.
+Replace it in `.env` and create the container again as in step 4. If it leaked, revoke it on Ignav's site first.
 
 ### What real calls showed (2026-12-22)
 

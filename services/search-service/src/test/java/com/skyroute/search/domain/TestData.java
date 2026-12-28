@@ -67,6 +67,8 @@ public final class TestData {
     }
 
     private static ProviderOffer usable(RawOffer raw) {
-        return OfferScreening.screen(List.of(raw), RATES).usable().getFirst();
+        return OfferScreening.screen(Provider.IGNAV, List.of(raw), RATES)
+                .usable()
+                .getFirst();
     }
 }
