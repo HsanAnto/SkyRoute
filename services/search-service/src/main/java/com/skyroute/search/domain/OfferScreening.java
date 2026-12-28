@@ -5,44 +5,74 @@ import com.skyroute.search.domain.RawOffer.RawSlice;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
-/** Keeps the usable offers of a provider answer and leaves out the others with a reason (BR3.3). */
+/**
+ * Keeps the usable offers of a provider answer and leaves out the others with a reason (U2 BR3.3). Of the usable ones at
+ * most the 200 cheapest stay, so that no provider can fill the memory (NFR16.3).
+ */
 public final class OfferScreening {
+
+    static final int MAX_OFFERS = 200;
 
     private static final int MAX_SLICES = 2;
 
     private OfferScreening() {}
 
     /**
-     * @param usable the usable offers, in the order they came
+     * @param usable the usable offers that stay, in the order they came
      * @param leftOut how many were left out for each reason
      */
     public record Result(List<ProviderOffer> usable, Map<LeftOutReason, Integer> leftOut) {}
 
-    public static Result screen(List<RawOffer> offers, ExchangeRates rates) {
+    public static Result screen(Provider provider, List<RawOffer> offers, ExchangeRates rates) {
         List<ProviderOffer> usable = new ArrayList<>();
         Map<LeftOutReason, Integer> leftOut = new EnumMap<>(LeftOutReason.class);
         Set<String> seenIds = new HashSet<>();
         for (RawOffer offer : offers) {
             try {
-                usable.add(accept(offer, rates, seenIds));
+                usable.add(accept(provider, offer, rates, seenIds));
             } catch (InvalidOfferException e) {
                 leftOut.merge(e.reason(), 1, Integer::sum);
             }
         }
-        return new Result(List.copyOf(usable), leftOut);
+        if (usable.size() > MAX_OFFERS) {
+            leftOut.put(LeftOutReason.OVER_LIMIT, usable.size() - MAX_OFFERS);
+        }
+        return new Result(cheapest(usable, rates), leftOut);
     }
 
-    private static ProviderOffer accept(RawOffer raw, ExchangeRates rates, Set<String> seenIds) {
+    /** Compared in one currency; between equal prices the ID decides, so the order of the answer does not matter. */
+    private static List<ProviderOffer> cheapest(List<ProviderOffer> usable, ExchangeRates rates) {
+        if (usable.size() <= MAX_OFFERS) {
+            return List.copyOf(usable);
+        }
+        PriceConverter converter = new PriceConverter(rates);
+        Set<String> kept = usable.stream()
+                .sorted(Comparator.comparing((ProviderOffer offer) -> converter
+                                .convert(offer.price(), Currency.USD)
+                                .price()
+                                .amount())
+                        .thenComparing(ProviderOffer::providerOfferId))
+                .limit(MAX_OFFERS)
+                .map(ProviderOffer::providerOfferId)
+                .collect(Collectors.toSet());
+        return usable.stream()
+                .filter(offer -> kept.contains(offer.providerOfferId()))
+                .toList();
+    }
+
+    private static ProviderOffer accept(Provider provider, RawOffer raw, ExchangeRates rates, Set<String> seenIds) {
         if (raw == null) {
             throw new InvalidOfferException(LeftOutReason.UNREADABLE);
         }
-        if (!ProviderOffer.isValidId(raw.providerOfferId())) {
+        if (!OfferId.isValid(provider, raw.providerOfferId())) {
             throw new InvalidOfferException(LeftOutReason.OFFER_ID);
         }
         if (!seenIds.add(raw.providerOfferId())) {

@@ -1,0 +1,52 @@
+{
+  "provider": "SKYROUTE_AIR",
+  "realCall": false,
+  "offers": [
+    {
+      "providerOfferId": "stand-in-air-round-trip-1",
+      "price": {
+        "amount": "2350.00",
+        "currency": "USD"
+      },
+      "bookingType": "DIRECT",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "BCN",
+          "durationMinutes": 600,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "SR",
+              "carrierName": "SkyRoute Air",
+              "flightNumber": "SR101",
+              "origin": "BOG",
+              "destination": "BCN",
+              "departure": "2027-01-20T22:30",
+              "arrival": "2027-01-21T14:30",
+              "aircraft": "B787"
+            }
+          ]
+        },
+        {
+          "origin": "BCN",
+          "destination": "BOG",
+          "durationMinutes": 660,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "SR",
+              "carrierName": "SkyRoute Air",
+              "flightNumber": "SR102",
+              "origin": "BCN",
+              "destination": "BOG",
+              "departure": "2027-02-01T11:00",
+              "arrival": "2027-02-01T16:00",
+              "aircraft": "B787"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

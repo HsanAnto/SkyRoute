@@ -9,6 +9,7 @@ import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderOffer;
 import com.skyroute.search.domain.Slice;
 import com.skyroute.search.domain.StoredResult;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -81,14 +82,73 @@ final class StoredSearchFormat {
                 .getBytes(StandardCharsets.UTF_8);
     }
 
-    static byte[] write(StoredResult result) {
-        return withStoringId(
-                result.storingId(),
-                JSON.writeValueAsBytes(new Entry(
-                        VERSION,
-                        result.expiresAt(),
-                        result.passengers(),
-                        result.offers().stream().map(EntryOffer::of).toList())));
+    /**
+     * Stops as soon as the value is too long, so that a large result does not take its memory twice.
+     *
+     * @return nothing when the value would be longer than {@code maxBytes}
+     */
+    static Optional<byte[]> write(StoredResult result, int maxBytes) {
+        Limited value = new Limited(maxBytes);
+        try {
+            value.write(checked(result.storingId()).getBytes(StandardCharsets.US_ASCII));
+            JSON.writeValue(
+                    value,
+                    new Entry(
+                            VERSION,
+                            result.expiresAt(),
+                            result.passengers(),
+                            result.offers().stream().map(EntryOffer::of).toList()));
+            return Optional.of(value.toByteArray());
+        } catch (TooLongException | JacksonException e) {
+            // The writer may have put our exception into one of its own.
+            if (value.full) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    private static final class TooLongException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private TooLongException() {
+            super("over the limit", null, false, false);
+        }
+    }
+
+    /** Refuses the first byte over its limit. */
+    private static final class Limited extends ByteArrayOutputStream {
+
+        private final int maxBytes;
+        private boolean full;
+
+        private Limited(int maxBytes) {
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public synchronized void write(int value) {
+            check(1);
+            super.write(value);
+        }
+
+        @Override
+        public synchronized void write(byte[] bytes, int offset, int length) {
+            check(length);
+            super.write(bytes, offset, length);
+        }
+
+        @Override
+        public void write(byte[] bytes) {
+            write(bytes, 0, bytes.length);
+        }
+
+        private void check(int length) {
+            if (count + length > maxBytes) {
+                full = true;
+                throw new TooLongException();
+            }
+        }
     }
 
     /** An entry that cannot be read, or has another version, counts as absent and is replaced by the next search. */
@@ -119,13 +179,17 @@ final class StoredSearchFormat {
     }
 
     static byte[] withStoringId(String storingId, byte[] json) {
+        byte[] value = new byte[STORING_ID_LENGTH + json.length];
+        System.arraycopy(checked(storingId).getBytes(StandardCharsets.US_ASCII), 0, value, 0, STORING_ID_LENGTH);
+        System.arraycopy(json, 0, value, STORING_ID_LENGTH, json.length);
+        return value;
+    }
+
+    private static String checked(String storingId) {
         if (storingId.length() != STORING_ID_LENGTH) {
             throw new IllegalArgumentException("a storing ID has 36 characters");
         }
-        byte[] value = new byte[STORING_ID_LENGTH + json.length];
-        System.arraycopy(storingId.getBytes(StandardCharsets.US_ASCII), 0, value, 0, STORING_ID_LENGTH);
-        System.arraycopy(json, 0, value, STORING_ID_LENGTH, json.length);
-        return value;
+        return storingId;
     }
 
     /** The first 36 characters. */

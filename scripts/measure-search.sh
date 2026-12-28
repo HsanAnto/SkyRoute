@@ -9,6 +9,8 @@
 #   - 20 searches at once whose provider answers with almost 5 MB: no out-of-memory error, no restart, and at least 15
 #     answered. The rest may reach their time limit on a slow computer.
 #
+# The provider is Ignav. The other two sites are asked as well, so a search counts as answered only when Ignav is OK in it.
+#
 #   bash scripts/measure-search.sh            # 100 calls of each kind
 #   bash scripts/measure-search.sh 20         # another number of calls
 #
@@ -71,10 +73,16 @@ search_body() { # destination, days ahead
     "$1" "$(date -u -d "+$2 days" +%F)"
 }
 
-# One call; prints its status and time.
+# One search; prints its status and time. With three sites a 200 alone does not say that Ignav answered, so a 200
+# without Ignav OK is printed as "partial" and counts as a failure.
 post() {
-  curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 15 \
-    -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" || printf '000 15\n'
+  local answer="$WORK_DIR/answer-$BASHPID" result
+  result="$(curl -sS -o "$answer" -w '%{http_code} %{time_total}' --max-time 15 \
+    -H 'Content-Type: application/json' --data "$1" "$GATEWAY_URL/api/v1/searches" || printf '000 15')"
+  if [ "${result%% *}" = "200" ] && ! grep -q '"provider":"IGNAV","status":"OK"' "$answer"; then
+    result="partial ${result#* }"
+  fi
+  printf '%s\n' "$result"
 }
 press() {
   curl -sS -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 15 -X POST \
@@ -135,7 +143,7 @@ adapter_times() {
 containers() {
   # shellcheck disable=SC2046 # one argument per container
   docker inspect --format '{{.Name}} {{.RestartCount}} {{.State.StartedAt}} {{.State.OOMKilled}}' \
-    $(stack ps -q provider-ignav search-service ignav-wiremock)
+    $(stack ps -q provider-ignav search-service ignav-wiremock serpapi-wiremock skyroute-air-wiremock)
 }
 
 cached="$(search_body MAD 30)"

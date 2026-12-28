@@ -29,11 +29,14 @@ server:
 skyroute:
   search:
     exchange-rates-file: ${EXCHANGE_RATES_FILE:}
+    # The three sites a search asks. Outside Compose only Ignav is on, so a service started alone needs one address.
     ignav:
+      active: true
       base-url: ${PROVIDER_IGNAV_URL:}
-      # Total time for one call to the adapter, connect included (C2, NFR1.2, NFR1.5); connect alone gets 1 s. Both are
-      # longer than the limits of the adapter for Ignav and shorter than the limit of the gateway for this service.
+      # Whole time for the calls of one search, the retry and every connect included (C2, NFR1.4, NFR1.5). Longer than
+      # the limits of the adapter for Ignav and shorter than the limit of the gateway for this service.
       search-timeout: ${PROVIDER_SEARCH_TIMEOUT_MS:12300}ms
+      # For looking up one booking link; the same for every site that has links to ask for.
       link-timeout: ${PROVIDER_LINK_TIMEOUT_MS:6300}ms
       connect-timeout: 1s
       cache-duration: 30m
@@ -44,6 +47,37 @@ skyroute:
       cut-off-percent: 90
       daily-cap: ${IGNAV_DAILY_CAP:30}
       failed-call-cap: ${IGNAV_FAILED_CALL_CAP:30}
+    serpapi:
+      active: ${PROVIDER_SERPAPI_ACTIVE:false}
+      base-url: ${PROVIDER_SERPAPI_URL:}
+      search-timeout: ${PROVIDER_SERPAPI_TIMEOUT_MS:4000}ms
+      connect-timeout: 1s
+      cache-duration: 30m
+      # The free plan counts by month; the cut-off applies to it.
+      monthly-limit: ${SERPAPI_MONTHLY_LIMIT:250}
+      cut-off-percent: 90
+      daily-cap: ${SERPAPI_DAILY_CAP:30}
+      failed-call-cap: ${SERPAPI_FAILED_CALL_CAP:30}
+    # Our own airline: no limits, and never stored, because its seats change.
+    skyroute-air:
+      active: ${PROVIDER_SKYROUTE_AIR_ACTIVE:false}
+      base-url: ${PROVIDER_SKYROUTE_AIR_URL:}
+      search-timeout: ${PROVIDER_SKYROUTE_AIR_TIMEOUT_MS:4000}ms
+      connect-timeout: 1s
+    # A site is left alone for 30 s when half of its last 10 calls failed; then one search tries it (BR2.1 to BR2.3).
+    circuit:
+      calls-observed: 10
+      failure-percent: 50
+      open-duration: 30s
+    # A failure within the window after the start of the first call is repeated once, after the pause (BR1.4).
+    retry:
+      window: 2s
+      pause: 200ms
+    # What counts for the best offer, in percent; together 100 (BR5.3).
+    best-weights:
+      price: 60
+      duration: 30
+      stops: 10
 
 management:
   server:

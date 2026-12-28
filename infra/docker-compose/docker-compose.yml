@@ -1,10 +1,10 @@
 # SkyRoute local stack.
 #
 #   docker compose up -d                                              core: PostgreSQL, Redis, Keycloak, Mailpit
-#   docker compose --profile apps up -d                               core + WireMock Ignav stand-in, services, frontend
+#   docker compose --profile apps up -d                               core + WireMock stand-ins, services, frontend
 #   docker compose --profile apps --profile observability up -d       everything
 #
-# Every image is pinned, every container has a memory limit (sum 4,864 MB, checked under 8,192 MB by
+# Every image is pinned, every container has a memory limit (sum 5,824 MB, checked under 8,192 MB by
 # scripts/verify.sh), and every published port is bound to 127.0.0.1. Values come from .env when present
 # (copy .env.example); the defaults below are local-only.
 
@@ -176,6 +176,70 @@ services:
         - 'exec 3<>/dev/tcp/127.0.0.1/9091 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3 && grep -q "\"status\":\"UP\"" <&3'
     networks: [skyroute]
 
+  # Answers in place of the adapter for SerpApi (C2) until provider-serpapi exists. Publishes no port.
+  serpapi-wiremock:
+    image: wiremock/wiremock:3.13.3
+    profiles: [apps]
+    command:
+      - --port
+      - "8080"
+      - --disable-banner
+      - --container-threads
+      - "50"
+      - --no-request-journal
+      - --logged-response-body-size-limit
+      - "1024"
+    environment:
+      JAVA_OPTS: -XX:MaxRAMPercentage=75
+    volumes:
+      - ./wiremock/serpapi/mappings:/home/wiremock/mappings:ro
+      - ./wiremock/serpapi/__files:/home/wiremock/__files:ro
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /__admin/health HTTP/1.0\r\n\r\n" >&3 && grep -q "healthy" <&3'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [skyroute]
+
+  # Answers in place of the simulated airline (C2) until skyroute-air exists. Publishes no port.
+  skyroute-air-wiremock:
+    image: wiremock/wiremock:3.13.3
+    profiles: [apps]
+    command:
+      - --port
+      - "8080"
+      - --disable-banner
+      - --container-threads
+      - "50"
+      - --no-request-journal
+      - --logged-response-body-size-limit
+      - "1024"
+    environment:
+      JAVA_OPTS: -XX:MaxRAMPercentage=75
+    volumes:
+      - ./wiremock/skyroute-air/mappings:/home/wiremock/mappings:ro
+      - ./wiremock/skyroute-air/__files:/home/wiremock/__files:ro
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /__admin/health HTTP/1.0\r\n\r\n" >&3 && grep -q "healthy" <&3'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks: [skyroute]
+
   search-service:
     build: ../../services/search-service
     image: skyroute/search-service:local
@@ -185,6 +249,14 @@ services:
       PROVIDER_IGNAV_URL: http://provider-ignav:8091
       PROVIDER_SEARCH_TIMEOUT_MS: ${PROVIDER_SEARCH_TIMEOUT_MS:-12300}
       PROVIDER_LINK_TIMEOUT_MS: ${PROVIDER_LINK_TIMEOUT_MS:-6300}
+      # The other two sites. Before real calls to Ignav both are switched off, so that no invented price is shown beside
+      # a real one: providers/provider-ignav/README.md.
+      PROVIDER_SERPAPI_ACTIVE: ${PROVIDER_SERPAPI_ACTIVE:-true}
+      PROVIDER_SERPAPI_URL: http://serpapi-wiremock:8080
+      PROVIDER_SERPAPI_TIMEOUT_MS: ${PROVIDER_SERPAPI_TIMEOUT_MS:-4000}
+      PROVIDER_SKYROUTE_AIR_ACTIVE: ${PROVIDER_SKYROUTE_AIR_ACTIVE:-true}
+      PROVIDER_SKYROUTE_AIR_URL: http://skyroute-air-wiremock:8080
+      PROVIDER_SKYROUTE_AIR_TIMEOUT_MS: ${PROVIDER_SKYROUTE_AIR_TIMEOUT_MS:-4000}
       OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       REDIS_HOST: redis
       REDIS_PORT: "6379"
@@ -194,6 +266,9 @@ services:
       IGNAV_CALLS_ALREADY_USED: ${IGNAV_CALLS_ALREADY_USED:-0}
       IGNAV_DAILY_CAP: ${IGNAV_DAILY_CAP:-30}
       IGNAV_FAILED_CALL_CAP: ${IGNAV_FAILED_CALL_CAP:-30}
+      SERPAPI_MONTHLY_LIMIT: ${SERPAPI_MONTHLY_LIMIT:-250}
+      SERPAPI_DAILY_CAP: ${SERPAPI_DAILY_CAP:-30}
+      SERPAPI_FAILED_CALL_CAP: ${SERPAPI_FAILED_CALL_CAP:-30}
     volumes:
       - ../config/exchange-rates.yaml:/config/exchange-rates.yaml:ro
     depends_on:
@@ -202,7 +277,11 @@ services:
         condition: service_started
       provider-ignav:
         condition: service_healthy
-    mem_limit: 512m
+      serpapi-wiremock:
+        condition: service_healthy
+      skyroute-air-wiremock:
+        condition: service_healthy
+    mem_limit: 704m
     stop_grace_period: 20s
     restart: unless-stopped
     healthcheck:

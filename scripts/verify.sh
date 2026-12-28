@@ -5,9 +5,11 @@
 #
 # Steps: real Ignav calls are off, order of the time limits, memory limits, start core (healthy within 180 s), start
 # apps and observability (healthy within 5 minutes), Redis memory settings, airports, search through the gateway, only
-# simulated calls, its trace in Jaeger by correlation ID, no typed airport text in the traces, the same search from the
-# store and its offer details, booking links on request, counters and recovery after a Redis restart, failure path with
-# the adapter stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down with
+# simulated calls, its trace in Jaeger by correlation ID, no typed airport text in the traces, a comparison of the three
+# sites and its trace, the live details of SkyRoute Air, the same search from the store and its offer details, booking
+# links on request, counters and recovery after a Redis restart, partial answer with the adapter stopped and no answer
+# with every site stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down
+# with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
 #
 # It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh).
@@ -144,32 +146,42 @@ traces_of() {
 # Counts the spans of a kind in these traces: 2 is a server span and 3 a client span.
 spans_of_kind() { printf '%s' "$1" | { grep -o -E "\"kind\": *$2\b" || true; } | wc -l | tr -d ' '; }
 
-# POSTs a search BOG to MAD with the given correlation ID, the given number of days ahead (30 when absent). Sets
-# STATUS, BODY and ECHOED_ID.
+# POSTs a search from BOG with the given correlation ID, the given number of days ahead (30 when absent), to the given
+# airport (MAD when absent). Sets STATUS, BODY and ECHOED_ID.
 search() {
-  local correlation_id="$1" departure
+  local correlation_id="$1" destination="${3:-MAD}" departure
   departure="$(date -u -d "+${2:-30} days" +%F)"
   STATUS="$(curl -sS -o "$WORK_DIR/body" -D "$WORK_DIR/headers" -w '%{http_code}' --max-time 15 \
     -H 'Content-Type: application/json' -H "X-Correlation-Id: $correlation_id" \
-    --data "{\"origin\":\"BOG\",\"destination\":\"MAD\",\"departureDate\":\"$departure\",\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
+    --data "{\"origin\":\"BOG\",\"destination\":\"$destination\",\"departureDate\":\"$departure\",\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
     "$GATEWAY_URL/api/v1/searches" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
   ECHOED_ID="$(grep -i '^x-correlation-id:' "$WORK_DIR/headers" 2>/dev/null | head -n 1 | cut -d: -f2- | tr -d ' \r' || true)"
 }
 
+# Whether the entry of a site in BODY has this status and this fromCache. Arguments: site, status, true or false.
+site_is() {
+  printf '%s' "$BODY" | grep -q "\"provider\":\"$1\",\"status\":\"$2\",\"offers\":[0-9]*,\"fromCache\":$3"
+}
+
+# How many times a text is in BODY.
+count_in_body() { printf '%s' "$BODY" | { grep -o "$1" || true; } | wc -l | tr -d ' '; }
+
 # ------------------------------------------------------------------------------------------------ time limits
 step "Time limits (each shorter than the one of its caller)"
-# Only these five lines are kept: the resolved settings include the Ignav key.
+# Only these seven lines are kept: the resolved settings include the Ignav key.
 time_limits="$(stack config | tr -d '\r' | sed -n -E \
-  's/^ +((IGNAV|PROVIDER)_(SEARCH|LINK)_TIMEOUT_MS|SEARCH_SERVICE_TIMEOUT_MS): *"?([0-9]+)"?$/\1 \4/p')"
+  's/^ +((IGNAV|PROVIDER)_(SEARCH|LINK|SERPAPI|SKYROUTE_AIR)_TIMEOUT_MS|SEARCH_SERVICE_TIMEOUT_MS): *"?([0-9]+)"?$/\1 \4/p')"
 limit() { printf '%s\n' "$time_limits" | sed -n "s/^$1 //p"; }
 ignav_search="$(limit IGNAV_SEARCH_TIMEOUT_MS)"
 ignav_link="$(limit IGNAV_LINK_TIMEOUT_MS)"
 provider_search="$(limit PROVIDER_SEARCH_TIMEOUT_MS)"
 provider_link="$(limit PROVIDER_LINK_TIMEOUT_MS)"
+serpapi_limit="$(limit PROVIDER_SERPAPI_TIMEOUT_MS)"
+air_limit="$(limit PROVIDER_SKYROUTE_AIR_TIMEOUT_MS)"
 gateway_limit="$(limit SEARCH_SERVICE_TIMEOUT_MS)"
 if [ -z "$ignav_search" ] || [ -z "$ignav_link" ] || [ -z "$provider_search" ] || [ -z "$provider_link" ] \
-  || [ -z "$gateway_limit" ]; then
+  || [ -z "$serpapi_limit" ] || [ -z "$air_limit" ] || [ -z "$gateway_limit" ]; then
   fail "a time limit is missing in the Compose settings, or is not a number"
 else
   # Besides the call, search-service uses Redis for at most 800 ms in a search and 1,000 ms in a press.
@@ -178,6 +190,13 @@ else
   else
     fail "search: expected $ignav_search < $provider_search and $provider_search + 800 < $gateway_limit ms"
   fi
+  for site_limit in "SerpApi $serpapi_limit" "SkyRoute_Air $air_limit"; do
+    if [ $((${site_limit#* } + 800)) -lt "$gateway_limit" ]; then
+      pass "search, ${site_limit% *}: ${site_limit#* } + 800 < $gateway_limit ms"
+    else
+      fail "search, ${site_limit% *}: expected ${site_limit#* } + 800 < $gateway_limit ms"
+    fi
+  done
   if [ "$ignav_link" -lt "$provider_link" ] && [ $((provider_link + 1000)) -lt "$gateway_limit" ]; then
     pass "link: $ignav_link < $provider_link, and $provider_link + 1000 < $gateway_limit ms"
   else
@@ -207,7 +226,7 @@ memory_report="$(stack config | awk '
       s = order[i]
       if (limit[s] <= 0) missing = missing " " s
       total += limit[s]
-      printf "      %-16s %6d MB\n", s, limit[s] / 1048576
+      printf "      %-22s %6d MB\n", s, limit[s] / 1048576
     }
     printf "TOTAL %d\n", total / 1048576
     printf "MISSING%s\n", missing
@@ -282,10 +301,10 @@ happy_id="$(new_correlation_id)"
 search "$happy_id"
 offers="$(printf '%s' "$BODY" | { grep -o '"offerId":"' || true; } | wc -l | tr -d ' ')"
 if [ "$STATUS" = "200" ] && [ "$offers" = "2" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
-  && printf '%s' "$BODY" | grep -q '"provider":"IGNAV"' && printf '%s' "$BODY" | grep -q '"fromCache":false'; then
-  pass "200 with two offers of IGNAV, not from the store (correlation ID $happy_id)"
+  && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
+  pass "200 COMPLETE with two offers and the three sites OK, none from the store (correlation ID $happy_id)"
 else
-  fail "expected 200 with two offers of IGNAV and fromCache false, got status $STATUS and $offers offers: $BODY"
+  fail "expected 200 COMPLETE with two offers and three sites OK, got status $STATUS and $offers offers: $BODY"
 fi
 if [ "$ECHOED_ID" = "$happy_id" ]; then
   pass "gateway echoed the correlation ID"
@@ -364,13 +383,63 @@ else
   pass "the trace is complete after $((SECONDS - typed_started)) s and does not hold the typed text"
 fi
 
+# ------------------------------------------------------------------------------------------------ three sites
+step "Comparison of the three sites: Bogota to Barcelona"
+compare_id="$(new_correlation_id)"
+search "$compare_id" 30 BCN
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
+  && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false \
+  && [ "$(count_in_body '"itineraryKey":')" = "4" ] && [ "$(count_in_body '"alsoAvailableAt":\[')" = "1" ]; then
+  pass "200 COMPLETE: five offers of three sites on four cards, one card with another site"
+else
+  fail "expected 200 COMPLETE with four cards of three sites, one with another site, got status $STATUS: $BODY"
+fi
+if printf '%s' "$BODY" | grep -q '"tags":{"best":"[^"]*","cheapest":"[^"]*","fastest":"[^"]*"}'; then
+  pass "the best, the cheapest and the fastest offer are tagged"
+else
+  fail "expected the three tags, got: $BODY"
+fi
+air_offer_id="$(printf '%s' "$BODY" | sed -n -E 's/.*"offerId":"([^"]*)","provider":"SKYROUTE_AIR".*/\1/p')"
+
+search "$(new_correlation_id)" 30 BCN
+if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true && site_is SKYROUTE_AIR OK false; then
+  pass "again: Ignav and SerpApi from the store, SkyRoute Air asked again"
+else
+  fail "expected Ignav and SerpApi from the store and SkyRoute Air not, got status $STATUS: $BODY"
+fi
+
+get "/api/v1/offers/${air_offer_id}?currency=USD&adults=1"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"provider":"SKYROUTE_AIR"'; then
+  pass "200 with the live details of the SkyRoute Air offer"
+else
+  fail "expected 200 with the details of the SkyRoute Air offer, got status $STATUS: $BODY"
+fi
+
+compare_started=$SECONDS
+compare_complete=0
+while [ $((SECONDS - compare_started)) -le "$TRACE_POLL_MAX_S" ]; do
+  traces="$(traces_of "$compare_id")"
+  if printf '%s' "$traces" | grep -q '"stringValue": *"IGNAV"' \
+    && printf '%s' "$traces" | grep -q '"stringValue": *"SERPAPI"' \
+    && printf '%s' "$traces" | grep -q '"stringValue": *"SKYROUTE_AIR"'; then
+    compare_complete=1
+    break
+  fi
+  sleep "$TRACE_POLL_INTERVAL_S"
+done
+if [ "$compare_complete" = "1" ]; then
+  pass "the trace has a span for each site after $((SECONDS - compare_started)) s"
+else
+  fail "no span for each of the three sites for correlation.id $compare_id within ${TRACE_POLL_MAX_S} s"
+fi
+
 # ------------------------------------------------------------------------------------------------ stored results
 step "The same search from the store, and its offer details"
 search "$(new_correlation_id)"
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"fromCache":true'; then
+if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
   pass "200 from the store"
 else
-  fail "expected 200 with fromCache true, got status $STATUS: $BODY"
+  fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
 fi
 offer_ids="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | cut -d'"' -f4 || true)"
 offer_id="$(printf '%s\n' "$offer_ids" | sed -n 1p)"
@@ -420,23 +489,34 @@ if [ "$counter" = "417" ]; then
 else
   fail "the counter was 417 before the restart and '$counter' after it"
 fi
+# A 200 is not enough: SkyRoute Air answers without Redis, the other two do not.
 while true; do
   search "$(new_correlation_id)" 31
-  [ "$STATUS" = "200" ] && break
+  [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' && break
   [ $((SECONDS - redis_healthy)) -ge "$REDIS_RECOVERY_S" ] && break
   sleep 1
 done
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"fromCache":false'; then
-  pass "200 again $((SECONDS - redis_healthy)) s after Redis was healthy"
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"'; then
+  pass "200 COMPLETE again $((SECONDS - redis_healthy)) s after Redis was healthy"
 else
-  fail "expected 200 with fromCache false within ${REDIS_RECOVERY_S} s, got status $STATUS: $BODY"
+  fail "expected 200 COMPLETE within ${REDIS_RECOVERY_S} s, got status $STATUS: $BODY"
 fi
 
 # ------------------------------------------------------------------------------------------------ failure path
-step "Failure path: adapter stopped, a search that is not stored (the 503 is the expected answer)"
+step "One site stopped: a search that is not stored has the offers of the others"
 stack stop provider-ignav >/dev/null
+search "$(new_correlation_id)" 32 BCN
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"PARTIAL"' && site_is IGNAV ERROR false \
+  && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
+  pass "200 PARTIAL with Ignav ERROR and the other two OK"
+else
+  fail "expected 200 PARTIAL with only Ignav ERROR, got status $STATUS: $BODY"
+fi
+
+step "Every site stopped (the 503 is the expected answer)"
+stack stop serpapi-wiremock skyroute-air-wiremock >/dev/null
 failure_id="$(new_correlation_id)"
-search "$failure_id" 32
+search "$failure_id" 33
 if [ "$STATUS" = "503" ] && printf '%s' "$BODY" | grep -q '/problems/no-provider-available'; then
   pass "503 /problems/no-provider-available"
 else
@@ -451,10 +531,13 @@ press "$offer_id"
 if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ]; then
   pass "a link that is known still answers 200"
 else
-  fail "expected the known link with the adapter stopped, got status $STATUS: $BODY"
+  fail "expected the known link with every site stopped, got status $STATUS: $BODY"
 fi
-stack start provider-ignav >/dev/null
-wait_healthy stack "$SECONDS" "$CORE_BUDGET_S" "adapter started again; the stack is" || true
+stack start provider-ignav serpapi-wiremock skyroute-air-wiremock >/dev/null
+# The failed calls of this step stay in the circuits of the service; a restart forgets them, so that the next search
+# or the next run of this script does not find a circuit open.
+stack restart search-service >/dev/null
+wait_healthy stack "$SECONDS" "$CORE_BUDGET_S" "every site started again; the stack is" || true
 
 # ------------------------------------------------------------------------------------------------ memory use
 step "Container memory use"

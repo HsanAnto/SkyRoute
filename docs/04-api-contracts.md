@@ -12,7 +12,7 @@ Changes: additive changes (a new optional field, a new operation, a new enum val
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/airports?query=bog` | No | Airport autocomplete: up to 10 airports; queries under 2 characters return an empty list | 1 |
 | POST | `/api/v1/searches` | No | Runs a search and returns unified offers | 0 (stub), 1 |
-| GET | `/api/v1/offers/{offerId}` | No | Offer details from the stored search, in the requested currency (`currency`, `adults`, `children`, `infants` as query parameters); a provider that is never stored is asked live from phase 2 | 1 |
+| GET | `/api/v1/offers/{offerId}` | No | Offer details from the stored search, in the requested currency (`currency`, `adults`, `children`, `infants` as query parameters); an offer of SkyRoute Air, which is never stored, is asked live | 1, live from 2 |
 | POST | `/api/v1/offers/{offerId}/booking-link` | No | The booking link of a `REDIRECT` offer, looked up when it is asked for; a second request needs no provider call | 1 |
 | GET | `/api/v1/flights/{flightId}/seats` | No | Seat map (SkyRoute Air only), routed directly to `skyroute-air` | 3 |
 | POST | `/api/v1/bookings` | Yes | Creates a booking and holds every seat. Requires `Idempotency-Key` | 3 |
@@ -49,14 +49,15 @@ Content-Type: application/json
   "status": "PARTIAL",
   "providers": [
     { "provider": "IGNAV", "status": "OK", "offers": 42, "fromCache": true, "latencyMs": 3 },
-    { "provider": "SERPAPI", "status": "SKIPPED_QUOTA", "offers": 0 },
+    { "provider": "SERPAPI", "status": "OK", "offers": 31, "fromCache": false, "latencyMs": 2140 },
     { "provider": "DUFFEL", "status": "OK", "offers": 12, "fromCache": false, "latencyMs": 1830 },
-    { "provider": "SKYROUTE_AIR", "status": "TIMEOUT", "offers": 0, "latencyMs": 3000 }
+    { "provider": "SKYROUTE_AIR", "status": "TIMEOUT", "offers": 0, "fromCache": false, "latencyMs": 4000 }
   ],
   "offers": [
     {
       "offerId": "off_ignav_5e4fcd2f",
-      "itineraryKey": "IB6588-2027-03-10|IB6587-2027-03-24",
+      "provider": "IGNAV",
+      "itineraryKey": "9f2c41d7...",
       "price": { "amount": "1250.00", "currency": "USD" },
       "bookingType": "REDIRECT",
       "sandbox": false,
@@ -65,7 +66,7 @@ Content-Type: application/json
         {
           "origin": "BOG", "destination": "MAD", "durationMinutes": 610, "stops": 0,
           "segments": [
-            { "carrier": "IB", "flightNumber": "6588", "departure": "2027-03-10T15:35", "arrival": "2027-03-11T07:45", "aircraft": "Airbus A350" }
+            { "carrier": "IB", "flightNumber": "IB6588", "departure": "2027-03-10T15:35", "arrival": "2027-03-11T07:45", "aircraft": "Airbus A350" }
           ]
         }
       ],
@@ -73,14 +74,16 @@ Content-Type: application/json
       "expiresAt": "2027-02-01T18:30:00Z"
     }
   ],
-  "tags": { "cheapest": "off_ignav_5e4fcd2f", "fastest": "off_duffel_..." }
+  "tags": { "best": "off_ignav_5e4fcd2f", "cheapest": "off_ignav_5e4fcd2f", "fastest": "off_duffel_..." }
 }
 ```
 
 The example shows the target system with four providers; the MVP has three (no Duffel).
 
 - `status` is `COMPLETE` when every active provider responded, and `PARTIAL` when at least one failed or was skipped. Provider statuses: `OK`, `TIMEOUT`, `ERROR`, `CIRCUIT_OPEN`, `SKIPPED_QUOTA`.
-- The answer is complete at v1 from phase 1: the comparison fields (`alsoAvailableAt`, `tags`) are optional and stay empty until phase 2 fills them.
+- Each flight is one offer, at its cheapest price; `alsoAvailableAt` names every other site that sells it, once, with its lowest price. An offer that only one site has leaves the field out.
+- Offers come best first. `tags` names the best, the cheapest and the fastest offer of the answer; all three may be the same one. Without offers there are no tags.
+- `flightNumber` is the carrier code followed by the number, without a space.
 - Provider `fromCache` is always present: `true` when the offers come from an equal search of the last 30 minutes.
 - Converted prices carry `approximatePrice: true`; it is `false` when the price is the provider's own.
 - `offerId` is opaque: clients send it back as it is and never read it. Offer details answer `410 /problems/offer-unavailable` when the search is no longer stored or was made for other passengers, and `404 /problems/not-found` for an ID this service did not issue.
@@ -149,9 +152,9 @@ Every adapter (`provider-*` and `skyroute-air`) exposes:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. An error answer carries `realCall: true` when a request was sent to the real provider. Called by `search-service` with a budget of 12.3 s for Ignav |
+| POST | `/internal/v1/offers/search` | Receives the search request above and returns `{ provider, offers[] }` in the common model, each answer saying whether the call was real or served by WireMock. An error answer carries `realCall: true` when a request was sent to the real provider. Called by `search-service` with a budget of 12.3 s for Ignav and 4 s for the others, one retry included |
 | POST | `/internal/v1/offers/booking-link` | For adapters whose offers have a `bookingToken` and no link: looks up the link of one offer with at most one provider call. Called by `search-service` with a budget of 6.3 s for Ignav |
-| GET | `/internal/v1/offers/{providerOfferId}` | Re-checks price and availability |
+| GET | `/internal/v1/offers/{providerOfferId}` | Re-checks price and availability; `410` when the offer is no longer sold. `search-service` calls it only for SkyRoute Air, with a budget of 4 s |
 | POST | `/internal/v1/holds` | `DIRECT` providers only: holds every seat of a booking, all or nothing. Idempotent by booking ID |
 | DELETE | `/internal/v1/holds/{holdId}` | Releases the hold (compensation). Idempotent; releasing a released or expired hold answers `204` |
 | POST | `/internal/v1/holds/{holdId}/confirm` | Tickets the booking and returns the 6-character record locator (PNR). Idempotent |

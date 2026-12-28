@@ -15,7 +15,7 @@ Ignav needs 3 to 8 s, the other sites less than 4 s. One after the other they wo
 - The request thread starts one task for each active site on the executor of virtual threads and waits for all of them. It has no time limit of its own, because every step of a task has one.
 - A task runs the whole part of its site and always returns a result. An unexpected error is caught at its edge and becomes `ERROR` for that site.
 - The limit of a site is a fixed end time. Each call, the retry included, gets the time that is left until then. When it is over the call is cancelled, which closes its connection.
-- Each site has its own HTTP client with 50 places, shared by its searches, links and live checks.
+- Each site has 50 places, shared by its searches, links and live checks. Each call has an HTTP client of its own, which is shut down when the call ends (see "A connection that stayed half open").
 - `ContextExecutor` copies the correlation ID and the current span to the thread of each site, and again to the thread of each call.
 - Java's structured concurrency would fit, but it is still a preview in Java 25, so it is not used.
 
@@ -51,3 +51,15 @@ One result changes the code. When the thread that waits is itself stopped, the t
 | Our code cancels the call when it is stopped | 5 ms later |
 
 So the client cancels its call in both cases: when the time is over and when it is stopped.
+
+### A connection that stayed half open (found by CI, 2026-12-28)
+
+With one client for all calls of a site, the test of an answer that is too large failed now and then. Closing the answer early only shut down the sending side of the connection. The rest waited until the thread of Java's `HttpClient` woke up, and nothing wakes it: it sleeps up to 3 s. Until then the site was stuck in its write and the system kept up to 6 MB of unread data. The place of the call was already free, so the limit of 50 did not count this connection.
+
+| An endless answer, closed after 2 MB | Closed over 2 s later | Longest |
+| --- | --- | --- |
+| One client for all calls, Linux | 14 of 240 | 3,005 ms |
+| One client for all calls, Windows | 11 of 60 | 3,001 ms |
+| A client for each call, then `shutdownNow()`, Linux | 0 of 800 | 97 ms |
+
+`shutdownNow()` is the only public call that wakes the thread, and it ends every call of its client, so each call needs its own. That costs 0.3 ms for one call and about 12 ms when 60 start at once, and connections are no longer kept for the next search.

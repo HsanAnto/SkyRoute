@@ -1,0 +1,28 @@
+{
+  "providerOfferId": "stand-in-air-one-way-1",
+  "price": {
+    "amount": "1290.00",
+    "currency": "USD"
+  },
+  "bookingType": "DIRECT",
+  "slices": [
+    {
+      "origin": "BOG",
+      "destination": "BCN",
+      "durationMinutes": 600,
+      "stops": 0,
+      "segments": [
+        {
+          "carrier": "SR",
+          "carrierName": "SkyRoute Air",
+          "flightNumber": "SR101",
+          "origin": "BOG",
+          "destination": "BCN",
+          "departure": "2027-01-20T22:30",
+          "arrival": "2027-01-21T14:30",
+          "aircraft": "B787"
+        }
+      ]
+    }
+  ]
+}

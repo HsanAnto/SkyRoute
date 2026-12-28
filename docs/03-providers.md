@@ -26,6 +26,8 @@ In the `local` and `test` profiles, `provider-ignav` and `provider-serpapi` call
 - Role in SkyRoute: primary source of real fares and of the "Book on..." links.
 - By default `provider-ignav` talks to a WireMock stand-in, whose answers are checked against Ignav's published specification.
 
+Until `provider-serpapi` (F2-2) and `skyroute-air` (F2-1) exist, two more stand-ins in the local stack answer in their place with invented offers. Each site has a switch (`PROVIDER_SERPAPI_ACTIVE`, `PROVIDER_SKYROUTE_AIR_ACTIVE`), and both are switched off before real calls to Ignav, so that no invented price is shown beside a real one.
+
 ## SerpApi - Google Flights
 
 - SerpApi `google_flights` engine.
@@ -61,13 +63,14 @@ An in-house service that behaves like an airline reservation system:
 | TTL for SkyRoute Air | No cache (live inventory) |
 | Ignav quota | Lifetime counter plus the calls already used that it does not hold (`IGNAV_CALLS_ALREADY_USED`, default 0); when the sum reaches 90% of the configured total (default 1,000) Ignav is skipped until the setting is raised |
 | SerpApi quota | Monthly counter (UTC); at 90% of the configured monthly limit (default 250) SerpApi is skipped until the next month |
-| Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day (default 30 for Ignav) |
-| Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav); when reached the provider is skipped until the next day, which protects a provider that keeps failing. A call that was sent counts in the other limits too |
+| Daily cap | Each real provider has a configurable cap on real calls per UTC day; when reached it is skipped until the next day (default 30 for Ignav and 30 for SerpApi) |
+| Failed-call limit | A configurable number of failed calls per UTC day (default 30 for Ignav and 30 for SerpApi); when reached the provider is skipped until the next day, which protects a provider that keeps failing. A call that was sent counts in the other limits too |
 
 - Every real call that was sent counts, also when it times out or the provider answers an error. Cache hits and WireMock calls never count: each adapter answer says whether a real call was sent.
 - `search-service` **reserves** a call before making it: one step in Redis checks every limit and counts the call, so searches at the same time cannot pass a limit together ([ADR 0007](adr/0007-provider-quotas-in-search-service.md)). Afterwards it **settles** the reservation: a real call that was sent stays counted, whatever came back; a call that never reached the provider (for example, connection refused) and a simulated one are given back, and count as failed when they failed at the adapter. When nobody can say whether it was sent, the call stays counted.
 - Searches and booking-link lookups share the counters. At a limit a lookup answers `503 /problems/provider-paused`; a link already looked up is still given.
-- When Redis cannot be reached no provider is called, because its allowance cannot be checked.
+- A search call that failed fast is repeated once, and the repeated call reserves and settles its own call, so both count when both were sent.
+- When Redis cannot be reached no provider with a limit is called, because its allowance cannot be checked. SkyRoute Air has none and still answers.
 - A skipped provider appears in the answer with status `SKIPPED_QUOTA`.
 - When every provider is skipped for quota, the search answers `200` with status `PARTIAL` and no offers, and the page says the flight sites are paused to protect free usage limits.
 - Quotas and TTLs are configured per provider in `search-service` (`application.yml`), not in code.
@@ -75,6 +78,7 @@ An in-house service that behaves like an airline reservation system:
 ## Normalization and de-duplication
 
 1. Each adapter returns offers in the **common model** (`Offer`).
-2. `search-service` computes an **itinerary fingerprint**: operating carrier, flight numbers, and departure date and time of each segment.
-3. Offers with the same fingerprint are grouped: the cheapest is shown along with every provider and its price ("Available on 3 sites from USD 1,250").
-4. Currency: prices are shown in the requested currency, USD, EUR or COP. Adapters return each provider's own currency; `search-service` converts with the fixed rates of the shared rate file, rounds half-even to the currency's minor unit (2 decimals for USD and EUR, 0 for COP) and flags converted prices `approximatePrice: true`, shown as "approx." in the UI.
+2. `search-service` computes an **itinerary fingerprint**: the carrier the ticket is sold under, the flight number, and the local departure date and time of each segment. Zeros at the start of the number are ignored. A flight sold under two numbers is therefore two cards, and an offer whose carrier or number has an unusual form is shown but never grouped.
+3. Offers with the same fingerprint are grouped: the cheapest is shown along with every other provider and its lowest price ("Available on 3 sites from USD 1,250").
+4. Currency: prices are shown in the requested currency, USD, EUR or COP. Adapters return each provider's own currency; `search-service` converts with the fixed rates of the shared rate file, rounds half-even to the currency's minor unit (2 decimals for USD and EUR, 0 for COP) and flags converted prices `approximatePrice: true`, shown as "approx." in the UI. Prices are compared after the conversion.
+5. The offers are ordered best first: price counts 60%, duration 30% and stops 10%, each compared with the best value in the answer. The best, the cheapest and the fastest offer are tagged.

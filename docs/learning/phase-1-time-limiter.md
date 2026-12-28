@@ -12,14 +12,14 @@ A search waits at most 3 s for a provider (BR3.1). A provider can connect quickl
 
 ## How it is implemented here
 
-- `IgnavProviderClient` runs the call on a virtual thread and waits for it through a `TimeLimiter` of 3 s with `cancelRunningFuture(true)`. Cancelling interrupts the thread, which closes the HTTP connection.
+- The client of the site (`IgnavProviderClient` in phase 1, `ProviderClient` for every site since phase 2) runs the call on a virtual thread and waits for it through a `TimeLimiter` of 3 s with `cancelRunningFuture(true)`. Cancelling interrupts the thread, which closes the HTTP connection.
 - The HTTP client keeps its own limits (1 s to connect, 3 s to read) as a second guard.
 - The virtual thread does not inherit the log context or the trace. The executor is wrapped with Micrometer's `ContextExecutorService`, which copies every registered thread-local value. `correlationId` needs its own `ThreadLocalAccessor`; the trace has one already.
 - A Resilience4j `Bulkhead` allows 50 calls at once. A place is taken before the quota reservation, without waiting.
 
 ## How it is tested
 
-`IgnavProviderClientTest` with WireMock: a slow answer, a body sent in pieces over more than 3 s, a refused connection, an unknown host and a connect timeout. The tracing tests check the correlation ID on the adapter span.
+`ProviderClientTest` with WireMock: a slow answer, a body sent in pieces over more than 3 s, a refused connection, an unknown host and a connect timeout. The tracing tests check the correlation ID on the adapter span.
 
 ## Spike
 

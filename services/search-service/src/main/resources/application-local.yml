@@ -11,6 +11,7 @@ skyroute:
     exchange-rates-file: ${EXCHANGE_RATES_FILE:../../infra/config/exchange-rates.yaml}
     ignav:
       base-url: ${PROVIDER_IGNAV_URL:http://localhost:8091}
+    # SerpApi and SkyRoute Air have no address here: the stand-ins of the Compose stack are not published.
 
 management:
   tracing:

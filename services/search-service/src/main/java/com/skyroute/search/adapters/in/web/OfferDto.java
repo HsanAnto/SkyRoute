@@ -3,6 +3,7 @@ package com.skyroute.search.adapters.in.web;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyroute.search.domain.Money;
 import com.skyroute.search.domain.Offer;
+import com.skyroute.search.domain.OtherSite;
 import com.skyroute.search.domain.Segment;
 import com.skyroute.search.domain.Slice;
 import java.util.List;
@@ -18,7 +19,8 @@ public record OfferDto(
         String bookingType,
         String bookingLink,
         Boolean bookingLinkOnRequest,
-        List<SliceDto> slices) {
+        List<SliceDto> slices,
+        List<OtherSiteDto> alsoAvailableAt) {
 
     static OfferDto from(Offer offer) {
         return new OfferDto(
@@ -30,7 +32,32 @@ public record OfferDto(
                 offer.bookingType().name(),
                 offer.bookingLink() == null ? null : offer.bookingLink().value(),
                 offer.bookingLinkOnRequest() ? Boolean.TRUE : null,
-                offer.slices().stream().map(SliceDto::from).toList());
+                offer.slices().stream().map(SliceDto::from).toList(),
+                offer.alsoAvailableAt().isEmpty()
+                        ? null
+                        : offer.alsoAvailableAt().stream()
+                                .map(OtherSiteDto::from)
+                                .toList());
+    }
+
+    /** The same flight at another site, to be opened there by its own offer ID. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record OtherSiteDto(
+            String provider,
+            String offerId,
+            MoneyDto price,
+            boolean approximatePrice,
+            String bookingLink,
+            Boolean bookingLinkOnRequest) {
+        static OtherSiteDto from(OtherSite site) {
+            return new OtherSiteDto(
+                    site.provider().name(),
+                    site.offerId().text(),
+                    MoneyDto.from(site.price()),
+                    site.approximatePrice(),
+                    site.bookingLink() == null ? null : site.bookingLink().value(),
+                    site.bookingLinkOnRequest() ? Boolean.TRUE : null);
+        }
     }
 
     /** C1 Money. */

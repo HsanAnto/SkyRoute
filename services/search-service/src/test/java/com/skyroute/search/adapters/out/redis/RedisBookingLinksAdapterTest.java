@@ -10,17 +10,20 @@ import com.skyroute.search.application.CallAuthorization;
 import com.skyroute.search.application.CallResult;
 import com.skyroute.search.application.LinkLookup;
 import com.skyroute.search.application.LinkMetricsPort;
+import com.skyroute.search.application.LiveCheck;
 import com.skyroute.search.application.LookupClaim;
 import com.skyroute.search.application.ProviderAnswer;
 import com.skyroute.search.application.ProviderPausedException;
 import com.skyroute.search.application.ProviderSearchPort;
 import com.skyroute.search.application.RequestBookingLink;
+import com.skyroute.search.application.Site;
 import com.skyroute.search.application.StoreUnavailableException;
 import com.skyroute.search.application.StoredLink;
 import com.skyroute.search.domain.BookingLink;
 import com.skyroute.search.domain.BookingToken;
 import com.skyroute.search.domain.ClaimState;
 import com.skyroute.search.domain.OfferId;
+import com.skyroute.search.domain.Passengers;
 import com.skyroute.search.domain.PressOutcome;
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
@@ -364,8 +367,7 @@ class RedisBookingLinksAdapterTest {
             int lifetimeTotal,
             Duration linkTimeout) {
         return new RequestBookingLink(
-                profile(lifetimeTotal),
-                provider,
+                List.of(new Site(profile(lifetimeTotal), provider)),
                 links,
                 new RedisQuotaAdapter(redis.access),
                 new LinkMetricsPort() {
@@ -444,12 +446,13 @@ class RedisBookingLinksAdapterTest {
         public Optional<CallPlace> takePlace() {
             return Optional.of(new CallPlace() {
                 @Override
-                public ProviderAnswer search(SearchRequest request, CallAuthorization authorization) {
+                public ProviderAnswer search(SearchRequest request, CallAuthorization authorization, Duration limit) {
                     throw new AssertionError("a press never searches");
                 }
 
                 @Override
-                public LinkLookup bookingLink(BookingToken token, int slices, CallAuthorization authorization) {
+                public LinkLookup bookingLink(
+                        BookingToken token, int slices, CallAuthorization authorization, Duration limit) {
                     calls.incrementAndGet();
                     called();
                     try {
@@ -458,6 +461,12 @@ class RedisBookingLinksAdapterTest {
                         Thread.currentThread().interrupt();
                     }
                     return answer;
+                }
+
+                @Override
+                public LiveCheck liveOffer(
+                        String id, Passengers passengers, CallAuthorization authorization, Duration limit) {
+                    throw new AssertionError("a press never asks for an offer");
                 }
 
                 @Override

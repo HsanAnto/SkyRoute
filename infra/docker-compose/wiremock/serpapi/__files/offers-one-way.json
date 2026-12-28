@@ -1,0 +1,74 @@
+{
+  "provider": "SERPAPI",
+  "realCall": false,
+  "offers": [
+    {
+      "providerOfferId": "stand-in-serpapi-one-way-1",
+      "price": {
+        "amount": "985.40",
+        "currency": "USD"
+      },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/stand-in-serpapi/one-way-1",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "MAD",
+          "durationMinutes": 645,
+          "stops": 0,
+          "segments": [
+            {
+              "carrier": "IB",
+              "carrierName": "Iberia",
+              "flightNumber": "IB6586",
+              "origin": "BOG",
+              "destination": "MAD",
+              "departure": "2027-01-20T15:35",
+              "arrival": "2027-01-21T08:20",
+              "aircraft": "A350"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "providerOfferId": "stand-in-serpapi-one-way-2",
+      "price": {
+        "amount": "760.00",
+        "currency": "USD"
+      },
+      "bookingType": "REDIRECT",
+      "bookingLink": "https://www.example.com/stand-in-serpapi/one-way-2",
+      "slices": [
+        {
+          "origin": "BOG",
+          "destination": "BCN",
+          "durationMinutes": 1050,
+          "stops": 1,
+          "segments": [
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH541",
+              "origin": "BOG",
+              "destination": "FRA",
+              "departure": "2027-01-20T21:50",
+              "arrival": "2027-01-21T14:30",
+              "aircraft": "B744"
+            },
+            {
+              "carrier": "LH",
+              "carrierName": "Lufthansa",
+              "flightNumber": "LH1138",
+              "origin": "FRA",
+              "destination": "BCN",
+              "departure": "2027-01-21T19:20",
+              "arrival": "2027-01-21T21:20",
+              "aircraft": "A320"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

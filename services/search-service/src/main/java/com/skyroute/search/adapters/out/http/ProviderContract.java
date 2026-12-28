@@ -59,12 +59,8 @@ final class ProviderContract {
         return link != null && link.length() <= MAX_LINK_LENGTH ? BookingLink.of(link) : Optional.empty();
     }
 
-    /** The offers of an answer; an entry that is not an object becomes {@code null}, which is left out later. */
-    static List<RawOffer> offers(JsonNode offers) {
-        return list(offers, ProviderContract::offer);
-    }
-
-    private static RawOffer offer(JsonNode offer) {
+    /** One offer as the provider sent it; an entry that is not an object becomes {@code null}. */
+    static RawOffer offer(JsonNode offer) {
         if (!offer.isObject()) {
             return null;
         }
@@ -104,6 +100,12 @@ final class ProviderContract {
         return array.isArray()
                 ? StreamSupport.stream(array.spliterator(), false).map(read).toList()
                 : null;
+    }
+
+    /** The value when it is true or false, otherwise {@code null}. */
+    static Boolean truth(JsonNode object, String name) {
+        JsonNode value = object.path(name);
+        return value.isBoolean() ? value.booleanValue() : null;
     }
 
     private static String text(JsonNode object, String name) {

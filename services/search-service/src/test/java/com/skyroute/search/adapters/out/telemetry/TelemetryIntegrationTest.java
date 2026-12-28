@@ -110,10 +110,12 @@ class TelemetryIntegrationTest extends ServiceTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("IGNAV", "OK", "false"),
                         org.assertj.core.groups.Tuple.tuple("IGNAV", "OK", "true"),
+                        // The call that failed and its retry.
+                        org.assertj.core.groups.Tuple.tuple("IGNAV", "ERROR", "false"),
                         org.assertj.core.groups.Tuple.tuple("IGNAV", "ERROR", "false"));
         assertThat(spans)
                 .extracting(span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
-                .containsExactly(false, false, true);
+                .containsExactly(false, false, true, true);
     }
 
     @Test
@@ -156,7 +158,7 @@ class TelemetryIntegrationTest extends ServiceTest {
                         "\"latencyMs\":",
                         CORRELATION_ID)
                 .doesNotContain("\"reason\"");
-        assertThat(lines.get(1)).contains("\"status\":\"ERROR\"", "\"reason\":\"ERROR_ANSWER\"", CORRELATION_ID);
+        assertThat(lines.get(1)).contains("\"status\":\"ERROR\"", "\"reason\":\"SERVER_ERROR\"", CORRELATION_ID);
         assertThat(output.getAll()).doesNotContain("body of the adapter");
     }
 

@@ -5,9 +5,9 @@ package com.skyroute.search.domain;
  *
  * @param provider the provider
  * @param status the outcome
- * @param offers offers returned for it; 0 unless the status is {@code OK}
+ * @param offers its offers in the answer, on a card or as another site; 0 unless the status is {@code OK}
  * @param fromCache true only when the offers came from a stored result
- * @param latencyMs time it took, measured with a clock that never goes back
+ * @param latencyMs from the start of the search to the end of its part, measured with a clock that never goes back
  */
 public record ProviderOutcome(Provider provider, ProviderStatus status, int offers, boolean fromCache, long latencyMs) {
 

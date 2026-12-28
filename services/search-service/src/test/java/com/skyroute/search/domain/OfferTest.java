@@ -7,10 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.skyroute.search.domain.RawOffer.RawSegment;
 import com.skyroute.search.domain.RawOffer.RawSlice;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** Offers as the traveler sees them: identity, price and order (BR3.5, BR6.1, BR6.2). */
+/** Offers as the traveler sees them: identity and price (U2 BR6.1, BR6.2). */
 class OfferTest {
 
     private static final String FINGERPRINT = new SearchKey(Provider.IGNAV, TestData.REQUEST).fingerprint();
@@ -39,27 +38,6 @@ class OfferTest {
     }
 
     @Test
-    void ordersByPriceThenDepartureThenOfferId() {
-        List<ProviderOffer> offers = List.of(
-                offerDeparting("d", "20", "2027-01-21T06:00"),
-                offerDeparting("b", "10", "2027-01-21T09:00"),
-                offerDeparting("a", "10", "2027-01-21T09:00"),
-                offerDeparting("c", "10", "2027-01-21T08:00"));
-
-        assertThat(sorted(offers)).containsExactly("c", "a", "b", "d");
-        assertThat(sorted(offers.reversed())).containsExactly("c", "a", "b", "d");
-    }
-
-    @Test
-    void ordersByThePriceAfterRounding() {
-        // 1.001 and 1.002 USD both show as 1.00, so the departure decides.
-        assertThat(sorted(List.of(
-                        offerDeparting("late", "1.001", "2027-01-21T09:00"),
-                        offerDeparting("early", "1.002", "2027-01-21T08:00"))))
-                .containsExactly("early", "late");
-    }
-
-    @Test
     void stopsAreOneLessThanTheSegments() {
         assertThat(twoSegments().slices().getFirst().stops()).isEqualTo(1);
     }
@@ -82,7 +60,9 @@ class OfferTest {
 
     private static ProviderOffer usable(String bookingType, String link, String token) {
         RawOffer raw = new RawOffer("a", "10", "USD", bookingType, link, token, List.of(TestData.SLICE));
-        return OfferScreening.screen(List.of(raw), TestData.RATES).usable().getFirst();
+        return OfferScreening.screen(Provider.IGNAV, List.of(raw), TestData.RATES)
+                .usable()
+                .getFirst();
     }
 
     private static ProviderOffer twoSegments() {
@@ -90,23 +70,14 @@ class OfferTest {
                 new RawSegment("IB", null, "IB1", "MIA", "MAD", "2027-01-21T22:00", "2027-01-22T08:20", null);
         RawSlice slice = new RawSlice("BOG", "MAD", 900, List.of(TestData.SEGMENT, second));
         return OfferScreening.screen(
-                        List.of(new RawOffer("a", "10", "USD", "REDIRECT", null, null, List.of(slice))), TestData.RATES)
+                        Provider.IGNAV,
+                        List.of(new RawOffer("a", "10", "USD", "REDIRECT", null, null, List.of(slice))),
+                        TestData.RATES)
                 .usable()
                 .getFirst();
     }
 
     private static Offer show(ProviderOffer offer, Currency currency) {
         return Offer.show(offer, Provider.IGNAV, FINGERPRINT, currency, CONVERTER, true);
-    }
-
-    private static Stream<String> stream(List<ProviderOffer> offers) {
-        return offers.stream()
-                .map(offer -> show(offer, Currency.USD))
-                .sorted(Offer.SHOWN_ORDER)
-                .map(offer -> offer.offerId().providerOfferId());
-    }
-
-    private static List<String> sorted(List<ProviderOffer> offers) {
-        return stream(offers).toList();
     }
 }

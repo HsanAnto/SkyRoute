@@ -3,13 +3,14 @@ package com.skyroute.search.domain;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Public identifier of an offer. Its text is opaque to clients and safe in a web address. It names the search the
  * offer belongs to, so offer details need no second index. It carries no secret and grants no access.
  *
  * @param provider the provider
- * @param providerOfferId the provider's own ID, exactly as received
+ * @param providerOfferId the provider's own ID, exactly as received; for SkyRoute Air it becomes part of an address
  * @param searchFingerprint fingerprint of the {@link SearchKey}; {@code null} for a provider that is never stored
  */
 public record OfferId(Provider provider, String providerOfferId, String searchFingerprint) {
@@ -18,13 +19,23 @@ public record OfferId(Provider provider, String providerOfferId, String searchFi
 
     private static final char SEPARATOR = '.';
 
+    /** The provider is asked with the ID in the address, so nothing in it may have a meaning there (NFR9.3). */
+    private static final Pattern SAFE_IN_A_PATH = Pattern.compile("^[A-Za-z0-9_-]{1,256}$");
+
     public OfferId {
-        if (provider == null || !ProviderOffer.isValidId(providerOfferId)) {
+        if (provider == null || !isValid(provider, providerOfferId)) {
             throw new IllegalArgumentException("provider and offer ID are required");
         }
         if (searchFingerprint != null && !Fingerprint.isFingerprint(searchFingerprint)) {
             throw new IllegalArgumentException("not a search fingerprint");
         }
+    }
+
+    /** Whether a provider may use this text to name an offer (C2). */
+    static boolean isValid(Provider provider, String providerOfferId) {
+        return ProviderOffer.isValidId(providerOfferId)
+                && (provider != Provider.SKYROUTE_AIR
+                        || SAFE_IN_A_PATH.matcher(providerOfferId).matches());
     }
 
     public String text() {

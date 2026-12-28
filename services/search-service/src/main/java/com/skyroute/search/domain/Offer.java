@@ -1,7 +1,6 @@
 package com.skyroute.search.domain;
 
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -16,6 +15,7 @@ import java.util.List;
  * @param bookingLink the provider's booking page, or {@code null}
  * @param bookingLinkOnRequest true when there is no link and it can be asked for
  * @param slices one or two directions
+ * @param alsoAvailableAt the same flights at other providers; empty when no other one sells them
  */
 public record Offer(
         OfferId offerId,
@@ -26,17 +26,18 @@ public record Offer(
         BookingType bookingType,
         BookingLink bookingLink,
         boolean bookingLinkOnRequest,
-        List<Slice> slices) {
+        List<Slice> slices,
+        List<OtherSite> alsoAvailableAt) {
 
-    /** By shown price, then local departure, then offer ID, so that the same input gives the same order (BR3.5). */
-    public static final Comparator<Offer> SHOWN_ORDER = Comparator.comparing(
-                    (Offer offer) -> offer.price().amount())
-            .thenComparing(Offer::departure)
-            .thenComparing(offer -> offer.offerId().text());
+    public Offer {
+        slices = List.copyOf(slices);
+        alsoAvailableAt = List.copyOf(alsoAvailableAt);
+    }
 
     /**
      * Prices a provider's offer in the requested currency and gives it its public identity.
      *
+     * @param searchFingerprint the search it belongs to; {@code null} for a provider that is never stored
      * @param stored whether its search is stored; without it nobody can ask for the link later (BR5.1)
      */
     public static Offer show(
@@ -56,10 +57,36 @@ public record Offer(
                 offer.bookingType(),
                 offer.bookingLink(),
                 stored && offer.linkOnRequest(),
-                offer.slices());
+                offer.slices(),
+                List.of());
     }
 
-    private LocalDateTime departure() {
+    Offer alsoAvailableAt(List<OtherSite> others) {
+        return new Offer(
+                offerId,
+                provider,
+                itineraryKey,
+                price,
+                approximatePrice,
+                bookingType,
+                bookingLink,
+                bookingLinkOnRequest,
+                slices,
+                others);
+    }
+
+    /** Over all slices. */
+    int totalMinutes() {
+        return slices.stream().mapToInt(Slice::durationMinutes).sum();
+    }
+
+    /** Over all slices. */
+    int totalStops() {
+        return slices.stream().mapToInt(Slice::stops).sum();
+    }
+
+    /** Local time of the first departure. */
+    LocalDateTime departure() {
         return slices.getFirst().segments().getFirst().departure();
     }
 }

@@ -78,6 +78,14 @@ public class SearchTelemetry implements SearchMetricsPort {
     }
 
     @Override
+    public void unexpectedError(Provider provider, Throwable error) {
+        log.atError()
+                .addKeyValue(PROVIDER, provider.name())
+                .setCause(error)
+                .log("unexpected error in the part of a provider");
+    }
+
+    @Override
     public void outcome(OutcomeReport report) {
         ProviderOutcome outcome = report.outcome();
         String provider = outcome.provider().name();

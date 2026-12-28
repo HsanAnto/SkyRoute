@@ -37,10 +37,10 @@ public class RedisStoredResultsAdapter implements StoredResultsPort {
 
     @Override
     public CompletableFuture<Boolean> store(Provider provider, String searchFingerprint, StoredResult result) {
-        byte[] value = StoredSearchFormat.write(result);
-        if (value.length > MAX_BYTES) {
+        byte[] value = StoredSearchFormat.write(result, MAX_BYTES).orElse(null);
+        if (value == null) {
             redis.countFailure(Operation.STORE);
-            log.warn("result of {} not stored: {} bytes is over the limit of 1 MB", provider, value.length);
+            log.warn("result of {} not stored: it is over the limit of 1 MB", provider);
             return CompletableFuture.completedFuture(false);
         }
         byte[] key = StoredSearchFormat.key(provider, searchFingerprint);

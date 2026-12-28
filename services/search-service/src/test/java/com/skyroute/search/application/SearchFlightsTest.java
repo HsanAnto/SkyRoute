@@ -1,5 +1,7 @@
 package com.skyroute.search.application;
 
+import static com.skyroute.search.application.FakeSite.NOW;
+import static com.skyroute.search.application.FakeSite.SERVER_ERROR;
 import static com.skyroute.search.domain.TestData.RATES;
 import static com.skyroute.search.domain.TestData.offer;
 import static com.skyroute.search.domain.TestData.rawOffer;
@@ -8,121 +10,307 @@ import static com.skyroute.search.domain.TestData.stored;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.skyroute.search.domain.BookingToken;
+import com.skyroute.search.application.SearchMetricsPort.OutcomeReport;
+import com.skyroute.search.domain.BestWeights;
 import com.skyroute.search.domain.InvalidRequestException;
 import com.skyroute.search.domain.LeftOutReason;
 import com.skyroute.search.domain.Offer;
+import com.skyroute.search.domain.OtherSite;
 import com.skyroute.search.domain.PassengerCounts;
 import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderOutcome;
-import com.skyroute.search.domain.ProviderProfile;
 import com.skyroute.search.domain.ProviderStatus;
-import com.skyroute.search.domain.QuotaPeriods;
-import com.skyroute.search.domain.SearchRequest;
+import com.skyroute.search.domain.RawOffer;
 import com.skyroute.search.domain.SearchRequestValidator;
 import com.skyroute.search.domain.SearchRequestValidator.Input;
 import com.skyroute.search.domain.SearchResult;
 import com.skyroute.search.domain.SearchStatus;
-import com.skyroute.search.domain.StoredResult;
+import com.skyroute.search.domain.ShownOffers;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 
-/** WF2 with fake ports: what happens, in which order, and what is never done. */
+/** WF1 with three sites on fake ports; {@link AskSiteTest} covers what happens inside the part of one site. */
 class SearchFlightsTest {
 
-    private static final Instant NOW = Instant.parse("2026-12-22T10:00:00Z");
     private static final Input VALID = input("USD");
-    private static final ProviderAnswer SIMULATED =
-            ProviderAnswer.success(CallResult.SIMULATED, List.of(rawOffer("ign-001", "1000.00", "USD")));
-    private static final ProviderAnswer WITH_TOKEN = ProviderAnswer.success(
-            CallResult.SIMULATED, List.of(rawOfferWithToken("ign-001", "1000.00", "marker-token")));
+    private static final String SHARED = "IB6586@2027-01-21T15:35";
 
-    private final List<String> events = new ArrayList<>();
-    private final FakeProvider provider = new FakeProvider();
-    private final FakeResults results = new FakeResults();
-    private final FakeQuota quota = new FakeQuota();
-    private final FakeMetrics metrics = new FakeMetrics();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final FakeSite ignav = new FakeSite(FakeSite.ignav());
+    private final FakeSite serpApi = new FakeSite(FakeSite.serpApi());
+    private final FakeSite air = new FakeSite(FakeSite.skyRouteAir());
+    private final List<FakeSite> all = List.of(ignav, serpApi, air);
 
-    private SearchFlights search = searchWith(profile(Duration.ofMinutes(30), 1000));
+    @AfterEach
+    void stop() {
+        executor.shutdownNow();
+    }
+
+    // ---- asking the sites
 
     @Test
-    void aStoredResultAnswersBeforeTheQuotaAndWithoutACall() {
-        results.stored = stored(NOW.plusSeconds(60), offer("ign-001", "1000.00", "USD"));
-        quota.reachedLimit = QuotaLimit.LIFETIME;
+    void asksTheThreeSitesAtTheSameTime() {
+        // Every call waits for the other two, so asking one after another would never end.
+        CyclicBarrier together = new CyclicBarrier(3);
+        all.forEach(site -> site.duringTheCall = () -> await(together));
 
-        SearchResult result = search.search(VALID);
+        assertThat(search(VALID).status()).isEqualTo(SearchStatus.COMPLETE);
+    }
+
+    @Test
+    void theAnswerDoesNotDependOnWhichSiteEndsFirst() {
+        List<SearchResult> answers = new ArrayList<>();
+        for (List<Integer> order : List.of(List.of(0, 1, 2), List.of(2, 1, 0), List.of(1, 2, 0), List.of(2, 0, 1))) {
+            List<FakeSite> sites = Stream.of(FakeSite.ignav(), FakeSite.serpApi(), FakeSite.skyRouteAir())
+                    .map(FakeSite::new)
+                    .toList();
+            sites.get(0).reply(success(flight("a", "10", SHARED), flight("b", "11", "IB1@2027-01-21T08:00")));
+            sites.get(1).reply(success(flight("c", "10", SHARED), flight("d", "11", "IB1@2027-01-21T08:00")));
+            sites.get(2).reply(success(flight("e", "10", "SR1@2027-01-21T15:35")));
+            endInOrder(order.stream().map(sites::get).toList());
+
+            answers.add(flights(sites).search(VALID));
+        }
+
+        assertThat(answers.getFirst().offers()).hasSize(3);
+        assertThat(answers).allSatisfy(answer -> assertThat(answer).isEqualTo(answers.getFirst()));
+    }
+
+    @Test
+    void oneEntryForEachSiteInTheFixedOrderWhateverTheOrderOfTheSettings() {
+        SearchResult result = flights(List.of(air, serpApi, ignav)).search(VALID);
+
+        assertThat(result.providers())
+                .extracting(ProviderOutcome::provider)
+                .containsExactly(Provider.IGNAV, Provider.SERPAPI, Provider.SKYROUTE_AIR);
+    }
+
+    @Test
+    void aSiteThatIsSwitchedOffIsNeitherAskedNorListed() {
+        SearchResult result = flights(List.of(ignav)).search(VALID);
 
         assertThat(result.status()).isEqualTo(SearchStatus.COMPLETE);
-        assertThat(onlyOutcome(result))
+        assertThat(result.providers()).extracting(ProviderOutcome::provider).containsExactly(Provider.IGNAV);
+        assertThat(serpApi.events).isEmpty();
+    }
+
+    @Test
+    void anUnexpectedErrorInOnePartIsAnErrorOfThatSiteOnly() {
+        serpApi.failAt("reserve");
+
+        SearchResult result = search(VALID);
+
+        assertThat(result.status()).isEqualTo(SearchStatus.PARTIAL);
+        assertThat(statuses(result)).containsExactly(ProviderStatus.OK, ProviderStatus.ERROR, ProviderStatus.OK);
+        assertThat(result.offers()).isNotEmpty();
+        assertThat(serpApi.metrics.unexpected).hasSize(1);
+        assertThat(report(Provider.SERPAPI).reason()).isEqualTo(OutcomeReason.UNEXPECTED);
+    }
+
+    @Test
+    void alsoAnErrorThatIsNoExceptionStaysInItsPart() {
+        air.duringTheCall = () -> {
+            throw new StackOverflowError("a bug");
+        };
+
+        assertThat(statuses(search(VALID))).containsExactly(ProviderStatus.OK, ProviderStatus.OK, ProviderStatus.ERROR);
+    }
+
+    @Test
+    void anInvalidRequestTouchesNothing() {
+        assertThatThrownBy(() -> search(input("GBP"))).isInstanceOf(InvalidRequestException.class);
+
+        assertThat(all).allSatisfy(site -> assertThat(site.events).isEmpty());
+    }
+
+    // ---- the status
+
+    @Test
+    void sitesWithNoFlightsAreACompleteAnswerWithoutOffersAndTags() {
+        all.forEach(site -> site.reply(success()));
+
+        SearchResult result = search(VALID);
+
+        assertThat(result.status()).isEqualTo(SearchStatus.COMPLETE);
+        assertThat(result.offers()).isEmpty();
+        assertThat(result.tags()).isNull();
+    }
+
+    @Test
+    void theOffersOfTheSitesThatAnsweredComeBackWithAPartialStatus() {
+        ignav.circuit.open = true;
+        serpApi.quota.reachedLimit = QuotaLimit.MONTH;
+
+        SearchResult result = search(VALID);
+
+        assertThat(result.status()).isEqualTo(SearchStatus.PARTIAL);
+        assertThat(statuses(result))
+                .containsExactly(ProviderStatus.CIRCUIT_OPEN, ProviderStatus.SKIPPED_QUOTA, ProviderStatus.OK);
+        assertThat(result.offers()).hasSize(1);
+        assertThat(result.tags()).isNotNull();
+    }
+
+    @Test
+    void withTheStoreDownOnlySkyRouteAirIsAsked() {
+        List.of(ignav, serpApi).forEach(site -> {
+            site.results.down = true;
+            site.quota.down = true;
+        });
+
+        SearchResult result = search(VALID);
+
+        assertThat(result.status()).isEqualTo(SearchStatus.PARTIAL);
+        assertThat(statuses(result)).containsExactly(ProviderStatus.ERROR, ProviderStatus.ERROR, ProviderStatus.OK);
+        assertThat(ignav.events).doesNotContain("call");
+        assertThat(serpApi.events).doesNotContain("call");
+    }
+
+    @Test
+    void everySiteSkippedForItsAllowanceIsPartialWithoutOffers() {
+        List<FakeSite> limited = List.of(ignav, serpApi);
+        limited.forEach(site -> site.quota.reachedLimit = QuotaLimit.DAY);
+
+        SearchResult result = flights(limited).search(VALID);
+
+        assertThat(result.status()).isEqualTo(SearchStatus.PARTIAL);
+        assertThat(result.offers()).isEmpty();
+        assertThat(result.tags()).isNull();
+    }
+
+    @Test
+    void withNoAnswerAtAllNoProviderIsAvailableAndEveryOutcomeIsStillMeasured() {
+        ignav.reply(ProviderAnswer.failure(CallResult.UNCERTAIN, ProviderStatus.TIMEOUT, OutcomeReason.TIMEOUT));
+        serpApi.quota.reachedLimit = QuotaLimit.DAY;
+        air.reply(SERVER_ERROR).reply(SERVER_ERROR);
+
+        assertThatThrownBy(() -> search(VALID)).isInstanceOf(NoProviderAvailableException.class);
+
+        assertThat(all.getFirst().metrics.reports)
+                .extracting(report -> report.outcome().status())
+                .containsExactly(ProviderStatus.TIMEOUT, ProviderStatus.SKIPPED_QUOTA, ProviderStatus.ERROR);
+    }
+
+    // ---- the offers
+
+    @Test
+    void theSameFlightIsOneCardWithTheOtherSiteAndBothSitesCountTheirOffer() {
+        ignav.reply(success(flight("ign", "1000", SHARED), flight("ign-2", "900", "AV26@2027-01-21T19:05")));
+        serpApi.reply(success(flight("serp", "980", SHARED), flight("serp-dear", "1200", SHARED)));
+        air.reply(success(flight("air", "2000", "SR1@2027-01-21T10:00")));
+
+        SearchResult result = search(VALID);
+
+        assertThat(ids(result)).containsExactly("ign-2", "serp", "air");
+        assertThat(result.offers().get(1).alsoAvailableAt())
+                .extracting(OtherSite::provider)
+                .containsExactly(Provider.IGNAV);
+        assertThat(result.providers()).extracting(ProviderOutcome::offers).containsExactly(2, 1, 1);
+        assertThat(report(Provider.SERPAPI).leftOut()).containsExactly(Map.entry(LeftOutReason.SAME_FLIGHT, 1));
+        assertThat(report(Provider.IGNAV).leftOut()).isEmpty();
+    }
+
+    @Test
+    void theFirstOfferIsTaggedBestAndTheOthersByPriceAndTime() {
+        ignav.reply(success(
+                new RawOffer(
+                        "cheap",
+                        "700",
+                        "USD",
+                        "REDIRECT",
+                        null,
+                        null,
+                        List.of(ShownOffers.slice(1500, "IB1@2027-01-21T08:00", "IB2@2027-01-21T18:00"))),
+                flight("best", "800", "IB4@2027-01-21T08:00")));
+        serpApi.reply(success(new RawOffer(
+                "fast",
+                "2000",
+                "USD",
+                "REDIRECT",
+                null,
+                null,
+                List.of(ShownOffers.slice(600, "IB3@2027-01-21T08:00")))));
+        air.reply(success());
+
+        SearchResult result = search(VALID);
+
+        assertThat(ids(result).getFirst()).isEqualTo("best");
+        assertThat(result.tags().best()).isEqualTo(result.offers().getFirst().offerId());
+        assertThat(result.tags().cheapest().providerOfferId()).isEqualTo("cheap");
+        assertThat(result.tags().fastest().providerOfferId()).isEqualTo("fast");
+    }
+
+    @Test
+    void offersArePricedInTheRequestedCurrencyAndOrdered() {
+        ignav.reply(
+                success(flight("b", "20.00", "IB1@2027-01-21T08:00"), flight("a", "10.00", "IB2@2027-01-21T08:00")));
+        serpApi.reply(success(new RawOffer(
+                "c", "9.10", "EUR", "REDIRECT", null, null, List.of(ShownOffers.slice(645, "IB3@2027-01-21T08:00")))));
+        air.reply(success());
+
+        SearchResult result = search(input("EUR"));
+
+        assertThat(result.offers())
+                .extracting(offer -> offer.price().amountAsString())
+                .containsExactly("9.00", "9.10", "18.00");
+        assertThat(result.offers()).filteredOn(Offer::approximatePrice).hasSize(2);
+        assertThat(serpApi.results.lastStored.offers())
+                .extracting(offer -> offer.price().currency())
+                .containsExactly("EUR");
+    }
+
+    @Test
+    void aStoredSiteCountsItsOffersToo() {
+        ignav.results.stored = stored(NOW.plusSeconds(60), offer("ign-001", "1000.00", "USD"));
+
+        assertThat(search(VALID).providers().getFirst())
                 .returns(ProviderStatus.OK, ProviderOutcome::status)
                 .returns(true, ProviderOutcome::fromCache)
                 .returns(1, ProviderOutcome::offers);
-        assertThat(events).containsExactly("read", "outcome OK");
-        assertThat(metrics.cacheReads).containsExactly(CacheRead.HIT);
-        assertThat(metrics.observed).containsExactly("fromCache=true OK");
     }
 
     @Test
-    void withoutAStoredResultItReservesCallsSettlesAndStores() {
-        SearchResult result = search.search(VALID);
+    void theOffersThatCannotBeUsedAreReported() {
+        ignav.reply(success(rawOffer("bad", "0", "USD"), rawOffer("good", "10.00", "USD")));
 
-        assertThat(result.searchId()).startsWith("id-").isNotEqualTo(results.lastStored.storingId());
-        assertThat(result.status()).isEqualTo(SearchStatus.COMPLETE);
-        assertThat(result.offers())
-                .extracting(offer -> offer.offerId().providerOfferId())
-                .containsExactly("ign-001");
-        assertThat(onlyOutcome(result).fromCache()).isFalse();
-        assertThat(events)
-                .containsExactly(
-                        "read", "slot", "reserve", "call", "slot closed", "settle SIMULATED", "store 1", "outcome OK");
-        assertThat(provider.authorization).isEqualTo(new Reservation(Provider.IGNAV, QuotaPeriods.at(NOW)));
-        assertThat(quota.settled).isEqualTo(provider.authorization);
-        assertThat(metrics.cacheReads).containsExactly(CacheRead.MISS);
-    }
+        SearchResult result = search(VALID);
 
-    @Test
-    void everyStoringHasItsOwnIdAndKnowsItsEnd() {
-        search.search(VALID);
-        StoredResult first = results.lastStored;
-        search.search(VALID);
-
-        assertThat(first.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(30)));
-        assertThat(results.lastStored.storingId()).isNotEqualTo(first.storingId());
+        assertThat(result.providers().getFirst().offers()).isEqualTo(1);
+        assertThat(report(Provider.IGNAV).leftOut()).containsExactly(Map.entry(LeftOutReason.PRICE, 1));
     }
 
     @Test
     void theTokenIsStoredAndTheTravelerOnlySeesThatTheLinkCanBeAskedFor() {
-        provider.answer = WITH_TOKEN;
+        ignav.reply(success(rawOfferWithToken("ign-001", "1000.00", "marker-token")));
 
-        Offer shown = search.search(VALID).offers().getFirst();
+        Offer shown = onlyIgnav().getFirst();
 
-        assertThat(results.lastStored.offers().getFirst().bookingToken().value())
+        assertThat(ignav.results.lastStored.offers().getFirst().bookingToken().value())
                 .isEqualTo("marker-token");
         assertThat(shown.bookingLinkOnRequest()).isTrue();
         assertThat(shown.toString()).doesNotContain("marker-token");
 
-        results.stored = results.lastStored;
-        assertThat(search.search(VALID).offers().getFirst().bookingLinkOnRequest())
+        ignav.results.stored = ignav.results.lastStored;
+        assertThat(onlyIgnav().getFirst().bookingLinkOnRequest())
                 .as("from the stored search")
                 .isTrue();
     }
 
     @Test
     void anOfferWithALinkDoesNotOfferToAskForIt() {
-        Offer shown = search.search(VALID).offers().getFirst();
+        Offer shown = onlyIgnav().getFirst();
 
         assertThat(shown.bookingLink()).isNotNull();
         assertThat(shown.bookingLinkOnRequest()).isFalse();
@@ -130,332 +318,132 @@ class SearchFlightsTest {
 
     @Test
     void aSearchThatIsNotStoredOffersNoLinkBecauseAPressWouldAnswerGone() {
-        provider.answer = WITH_TOKEN;
+        RawOffer withToken = rawOfferWithToken("ign-001", "1000.00", "marker-token");
+        ignav.reply(success(withToken)).reply(success(withToken));
+        air.reply(success(withToken));
 
-        results.storeFails = true;
-        assertThat(search.search(VALID).offers())
-                .extracting(Offer::bookingLinkOnRequest)
-                .containsExactly(false);
+        ignav.results.storeFails = true;
+        assertThat(onlyIgnav()).extracting(Offer::bookingLinkOnRequest).containsExactly(false);
 
-        results.storeFails = false;
-        results.tooLarge = true;
-        assertThat(search.search(VALID).offers())
-                .extracting(Offer::bookingLinkOnRequest)
-                .containsExactly(false);
+        ignav.results.storeFails = false;
+        ignav.results.tooLarge = true;
+        assertThat(onlyIgnav()).extracting(Offer::bookingLinkOnRequest).containsExactly(false);
 
-        search = searchWith(profile(null, 1000));
-        assertThat(search.search(VALID).offers())
+        assertThat(flights(List.of(air)).search(VALID).offers())
                 .extracting(Offer::bookingLinkOnRequest)
                 .containsExactly(false);
     }
 
-    @ParameterizedTest
-    @EnumSource(QuotaLimit.class)
-    void aReachedLimitGivesPartialWithNoOffersAndNoCall(QuotaLimit limit) {
-        quota.reachedLimit = limit;
+    @Test
+    void theIdOfAnOfferNamesItsSearchOnlyWhenTheSiteIsStored() {
+        SearchResult result = flights(List.of(air)).search(VALID);
 
-        SearchResult result = search.search(VALID);
-
-        assertThat(result.status()).isEqualTo(SearchStatus.PARTIAL);
-        assertThat(result.offers()).isEmpty();
-        assertThat(onlyOutcome(result).status()).isEqualTo(ProviderStatus.SKIPPED_QUOTA);
-        assertThat(events).containsExactly("read", "slot", "reserve", "slot closed", "outcome SKIPPED_QUOTA");
+        assertThat(result.offers().getFirst().offerId().searchFingerprint()).isNull();
+        assertThat(onlyIgnav().getFirst().offerId().searchFingerprint()).isEqualTo(ignav.results.readFingerprint);
     }
 
     @Test
-    void withTheStoreDownItMakesNoCallAndNoProviderIsAvailable() {
-        results.down = true;
-        quota.down = true;
+    void everySearchHasItsOwnIdAndEverySiteItsTime() {
+        ignav.reply(Duration.ofMillis(250), FakeSite.SIMULATED);
+        serpApi.reply(Duration.ofMillis(1_200), FakeSite.SIMULATED);
+        SearchFlights flights = flights(all);
 
-        assertThatThrownBy(() -> search.search(VALID)).isInstanceOf(NoProviderAvailableException.class);
+        SearchResult first = flights.search(VALID);
 
-        assertThat(events).containsExactly("read", "slot", "reserve", "slot closed", "outcome ERROR");
-        assertThat(metrics.cacheReads).containsExactly(CacheRead.ERROR);
-        assertThat(metrics.report.reason()).isEqualTo(OutcomeReason.STORE_UNAVAILABLE);
+        assertThat(first.searchId()).isEqualTo("search-1");
+        assertThat(flights.search(VALID).searchId()).isEqualTo("search-2");
+        assertThat(first.providers()).extracting(ProviderOutcome::latencyMs).containsExactly(250L, 1_200L, 0L);
+        assertThat(report(Provider.SERPAPI).outcome().latencyMs()).isEqualTo(1_200);
     }
 
-    @Test
-    void aFailedReadAloneCountsAsNotStoredAndTheSearchGoesOn() {
-        results.down = true;
+    // ---- helpers
 
-        assertThat(search.search(VALID).status()).isEqualTo(SearchStatus.COMPLETE);
-        assertThat(events).contains("reserve", "call");
+    private SearchResult search(Input input) {
+        return flights(all).search(input);
     }
 
-    @ParameterizedTest
-    @CsvSource({
-        "NEVER_SENT, ERROR,   NOT_REACHABLE",
-        "FAILED,     TIMEOUT, TIMEOUT",
-        "FAILED,     ERROR,   CONNECTION_LOST",
-        "FAILED,     ERROR,   ERROR_ANSWER",
-        "FAILED,     ERROR,   TOO_LARGE",
-        "UNCERTAIN,  ERROR,   UNREADABLE",
-        "UNCERTAIN,  ERROR,   OTHER_PROVIDER"
-    })
-    void aFailedCallIsSettledByItsResultAndNeverStored(CallResult result, ProviderStatus status, OutcomeReason reason) {
-        provider.answer = ProviderAnswer.failure(result, status, reason);
-
-        assertThatThrownBy(() -> search.search(VALID)).isInstanceOf(NoProviderAvailableException.class);
-
-        assertThat(events)
-                .containsExactly(
-                        "read", "slot", "reserve", "call", "slot closed", "settle " + result, "outcome " + status);
-        assertThat(metrics.report.reason()).isEqualTo(reason);
-        assertThat(metrics.observed).containsExactly("fromCache=false " + status);
+    private List<Offer> onlyIgnav() {
+        return flights(List.of(ignav)).search(VALID).offers();
     }
 
-    @ParameterizedTest
-    @EnumSource(
-            value = CallResult.class,
-            names = {"REAL", "SIMULATED", "UNCERTAIN"})
-    void aSuccessIsSettledByWhatTheAdapterSaidAboutTheCall(CallResult result) {
-        provider.answer = ProviderAnswer.success(result, SIMULATED.offers());
-
-        assertThat(search.search(VALID).status()).isEqualTo(SearchStatus.COMPLETE);
-        assertThat(events).contains("settle " + result, "store 1");
-    }
-
-    @Test
-    void aBadOfferIsLeftOutAndOnlyTheUsableOnesAreStoredAndCounted() {
-        provider.answer = ProviderAnswer.success(
-                CallResult.SIMULATED, List.of(rawOffer("bad", "0", "USD"), rawOffer("good", "10.00", "USD")));
-
-        SearchResult result = search.search(VALID);
-
-        assertThat(onlyOutcome(result).offers()).isEqualTo(1);
-        assertThat(events).contains("store 1");
-        assertThat(metrics.report.leftOut()).containsExactly(Map.entry(LeftOutReason.PRICE, 1));
-    }
-
-    @Test
-    void offersWithNoneUsableIsAnErrorThatKeepsARealCall() {
-        provider.answer = ProviderAnswer.success(CallResult.REAL, List.of(rawOffer("bad", "0", "USD")));
-
-        assertThatThrownBy(() -> search.search(VALID)).isInstanceOf(NoProviderAvailableException.class);
-
-        assertThat(events).contains("settle REAL", "outcome ERROR").doesNotContain("store 0");
-        assertThat(metrics.report.reason()).isEqualTo(OutcomeReason.NO_USABLE_OFFER);
-    }
-
-    @Test
-    void noFlightsIsACompleteAnswerAndIsStored() {
-        provider.answer = ProviderAnswer.success(CallResult.SIMULATED, List.of());
-
-        SearchResult result = search.search(VALID);
-
-        assertThat(result.status()).isEqualTo(SearchStatus.COMPLETE);
-        assertThat(result.offers()).isEmpty();
-        assertThat(events).contains("store 0");
-    }
-
-    @Test
-    void aFailedSettleOrStoreStillReturnsTheOffers() {
-        quota.settleFails = true;
-        results.storeFails = true;
-
-        assertThat(search.search(VALID).offers()).hasSize(1);
-        assertThat(events).endsWith("outcome OK");
-    }
-
-    @Test
-    void whenEveryCallPlaceIsTakenItReservesNothing() {
-        provider.full = true;
-
-        assertThatThrownBy(() -> search.search(VALID)).isInstanceOf(NoProviderAvailableException.class);
-
-        assertThat(events).containsExactly("read", "slot", "outcome ERROR");
-        assertThat(metrics.report.reason()).isEqualTo(OutcomeReason.TOO_MANY_CALLS);
-    }
-
-    @Test
-    void anInvalidRequestTouchesNothing() {
-        assertThatThrownBy(() -> search.search(input("GBP"))).isInstanceOf(InvalidRequestException.class);
-
-        assertThat(events).isEmpty();
-    }
-
-    @Test
-    void aProviderWithoutLimitsAndStorageIsAskedLiveWithoutAReservation() {
-        search = searchWith(profile(null, null));
-
-        assertThat(search.search(VALID).status()).isEqualTo(SearchStatus.COMPLETE);
-
-        assertThat(events).containsExactly("slot", "call", "slot closed", "outcome OK");
-        assertThat(provider.authorization).isInstanceOf(UnmeteredCall.class);
-    }
-
-    @Test
-    void aCallToAMeteredProviderCannotBeMadeWithoutAReservation() {
-        ProviderProfile metered = profile(null, 1000);
-
-        assertThatThrownBy(() -> new UnmeteredCall(metered)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void offersArePricedInTheRequestedCurrencyAndOrdered() {
-        provider.answer = ProviderAnswer.success(
-                CallResult.SIMULATED,
-                List.of(rawOffer("b", "20.00", "USD"), rawOffer("a", "10.00", "USD"), rawOffer("c", "9.00", "EUR")));
-
-        SearchResult result = search.search(input("EUR"));
-
-        assertThat(result.offers())
-                .extracting(offer -> offer.price().amountAsString())
-                .containsExactly("9.00", "9.00", "18.00");
-        assertThat(result.offers()).filteredOn(Offer::approximatePrice).hasSize(2);
-        assertThat(results.lastStored.offers())
-                .extracting(offer -> offer.price().currency())
-                .containsExactly("USD", "USD", "EUR");
-    }
-
-    @Test
-    void theOutcomeCarriesTheTimeItTook() {
-        assertThat(onlyOutcome(search.search(VALID)).latencyMs()).isEqualTo(250);
-        assertThat(metrics.report.outcome().latencyMs()).isEqualTo(250);
-    }
-
-    private static ProviderOutcome onlyOutcome(SearchResult result) {
-        assertThat(result.providers()).hasSize(1);
-        return result.providers().getFirst();
-    }
-
-    private SearchFlights searchWith(ProviderProfile profile) {
-        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        long[] nanos = {0};
+    /** The outcomes are reported by the search, here to the metrics of the first site. */
+    private SearchFlights flights(List<FakeSite> sites) {
         int[] ids = {0};
         return new SearchFlights(
-                profile,
-                new SearchRequestValidator(Set.of("BOG", "MAD")::contains, clock),
-                provider,
-                results,
-                quota,
+                new SearchRequestValidator(Set.of("BOG", "MAD")::contains, Clock.fixed(NOW, ZoneOffset.UTC)),
+                sites.stream().map(FakeSite::askSite).toList(),
                 () -> RATES,
-                metrics,
-                clock,
-                () -> nanos[0] += 250_000_000L,
-                () -> "id-" + ++ids[0]);
+                new BestWeights(60, 30, 10),
+                sites.getFirst().metrics,
+                executor,
+                () -> 0,
+                () -> "search-" + ++ids[0]);
     }
 
-    private static ProviderProfile profile(Duration cacheDuration, Integer lifetime) {
-        return new ProviderProfile(
-                Provider.IGNAV, Duration.ofSeconds(3), cacheDuration, lifetime, 0, null, null, null, 90);
+    private OutcomeReport report(Provider provider) {
+        return ignav.metrics.reports.stream()
+                .filter(report -> report.outcome().provider() == provider)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static List<ProviderStatus> statuses(SearchResult result) {
+        return result.providers().stream().map(ProviderOutcome::status).toList();
+    }
+
+    private static List<String> ids(SearchResult result) {
+        return result.offers().stream()
+                .map(offer -> offer.offerId().providerOfferId())
+                .toList();
+    }
+
+    private static ProviderAnswer success(RawOffer... offers) {
+        return ProviderAnswer.success(CallResult.SIMULATED, List.of(offers));
+    }
+
+    private static RawOffer flight(String id, String amount, String flight) {
+        return new RawOffer(
+                id,
+                amount,
+                "USD",
+                "REDIRECT",
+                "https://www.example.com/" + id,
+                null,
+                List.of(ShownOffers.slice(645, flight)));
+    }
+
+    /** Each call ends only after the one before it in the list. */
+    private static void endInOrder(List<FakeSite> sites) {
+        CountDownLatch before = new CountDownLatch(0);
+        for (FakeSite site : sites) {
+            CountDownLatch waitFor = before;
+            CountDownLatch ended = new CountDownLatch(1);
+            site.duringTheCall = () -> {
+                await(waitFor);
+                ended.countDown();
+            };
+            before = ended;
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void await(CyclicBarrier barrier) {
+        try {
+            barrier.await(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException("the sites were not asked at the same time", e);
+        }
     }
 
     private static Input input(String currency) {
         return new Input(
                 "BOG", "MAD", "2027-01-21", null, new PassengerCounts(1, null, null), "ECONOMY", currency, Set.of());
-    }
-
-    private final class FakeProvider implements ProviderSearchPort {
-
-        private ProviderAnswer answer = SIMULATED;
-        private boolean full;
-        private CallAuthorization authorization;
-
-        @Override
-        public Optional<CallPlace> takePlace() {
-            events.add("slot");
-            if (full) {
-                return Optional.empty();
-            }
-            return Optional.of(new CallPlace() {
-                @Override
-                public ProviderAnswer search(SearchRequest request, CallAuthorization given) {
-                    events.add("call");
-                    authorization = given;
-                    return answer;
-                }
-
-                @Override
-                public LinkLookup bookingLink(BookingToken token, int slices, CallAuthorization given) {
-                    throw new AssertionError("a search never looks a link up");
-                }
-
-                @Override
-                public void close() {
-                    events.add("slot closed");
-                }
-            });
-        }
-    }
-
-    private final class FakeResults implements StoredResultsPort {
-
-        private StoredResult stored;
-        private StoredResult lastStored;
-        private boolean down;
-        private boolean storeFails;
-        private boolean tooLarge;
-
-        @Override
-        public Optional<StoredResult> read(Provider provider, String fingerprint) {
-            events.add("read");
-            if (down) {
-                throw new StoreUnavailableException("down", null);
-            }
-            return Optional.ofNullable(stored);
-        }
-
-        @Override
-        public CompletableFuture<Boolean> store(Provider provider, String fingerprint, StoredResult result) {
-            events.add("store " + result.offers().size());
-            lastStored = result;
-            return storeFails
-                    ? CompletableFuture.failedFuture(new StoreUnavailableException("down", null))
-                    : CompletableFuture.completedFuture(!tooLarge);
-        }
-    }
-
-    private final class FakeQuota implements QuotaPort {
-
-        private QuotaLimit reachedLimit;
-        private boolean down;
-        private boolean settleFails;
-        private Reservation settled;
-
-        @Override
-        public QuotaDecision reserve(ProviderProfile profile, QuotaPeriods periods) {
-            events.add("reserve");
-            if (down) {
-                throw new StoreUnavailableException("down", null);
-            }
-            return reachedLimit == null
-                    ? QuotaDecision.reserved(new Reservation(profile.provider(), periods))
-                    : QuotaDecision.refused(reachedLimit);
-        }
-
-        @Override
-        public CompletableFuture<Void> settle(Reservation reservation, CallResult result) {
-            events.add("settle " + result);
-            settled = reservation;
-            return settleFails
-                    ? CompletableFuture.failedFuture(new StoreUnavailableException("down", null))
-                    : CompletableFuture.completedFuture(null);
-        }
-    }
-
-    private final class FakeMetrics implements SearchMetricsPort {
-
-        private final List<CacheRead> cacheReads = new ArrayList<>();
-        private final List<String> observed = new ArrayList<>();
-        private OutcomeReport report;
-
-        @Override
-        public void cacheRead(Provider provider, CacheRead result) {
-            cacheReads.add(result);
-        }
-
-        @Override
-        public ProviderRun observe(Provider provider, boolean fromCache, Supplier<ProviderRun> run) {
-            ProviderRun result = run.get();
-            observed.add("fromCache=" + fromCache + " " + result.status());
-            return result;
-        }
-
-        @Override
-        public void outcome(OutcomeReport outcomeReport) {
-            events.add("outcome " + outcomeReport.outcome().status());
-            report = outcomeReport;
-        }
     }
 }

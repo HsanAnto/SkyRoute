@@ -4,11 +4,14 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static com.skyroute.search.support.SiteAnswers.airOffers;
+import static com.skyroute.search.support.SiteAnswers.serpApiOffers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.skyroute.search.support.RedisContainers;
 import com.skyroute.search.support.RedisTestClient;
 import com.skyroute.search.support.TcpProxy;
@@ -29,6 +32,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -57,6 +62,10 @@ class WholeServiceTest {
 
     private final WireMockServer adapter =
             new WireMockServer(options().dynamicPort().containerThreads(80));
+    private final WireMockServer serpApi =
+            new WireMockServer(options().dynamicPort().containerThreads(80));
+    private final WireMockServer air =
+            new WireMockServer(options().dynamicPort().containerThreads(80));
     private final TcpProxy proxy = new TcpProxy(
             RedisContainers.shared().getHost(), RedisContainers.shared().getMappedPort(RedisContainers.PORT));
     private ConfigurableApplicationContext service;
@@ -75,6 +84,7 @@ class WholeServiceTest {
     void prepare() {
         redis.redis.delete(redis.redis.keys("search:*"));
         redis.redis.delete("quota:IGNAV");
+        redis.redis.delete("quota:SERPAPI");
         adapter.start();
         adapterAnswers(okAnswer());
     }
@@ -86,6 +96,8 @@ class WholeServiceTest {
         }
         proxy.close();
         adapter.stop();
+        serpApi.stop();
+        air.stop();
     }
 
     @Test
@@ -295,6 +307,201 @@ class WholeServiceTest {
         assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "30");
     }
 
+    // ---- three sites
+
+    @Test
+    void threeSitesOfOneSecondTakeLittleMoreThanOne() {
+        startThreeSites();
+        adapterAnswers(okAnswer().withFixedDelay(1_000));
+        answers(serpApi, serpApiOffers().withFixedDelay(1_000));
+        answers(air, airOffers().withFixedDelay(1_000));
+
+        long started = System.nanoTime();
+        HttpResponse<String> answer = search(30);
+
+        assertThat(since(started)).isBetween(Duration.ofMillis(1_000), Duration.ofMillis(2_000));
+        assertThat(answer.body()).contains("\"status\":\"COMPLETE\"");
+    }
+
+    /** 12.3 s for Ignav, its retry included, and 0.8 s for the rest: the table "Longest path" of the design. */
+    @Test
+    void theLongestPathWithARetryEndsBeforeTheGatewayGivesUp() {
+        startThreeSites();
+        proxy.delay(Duration.ofMillis(150));
+        adapter.stubFor(WireMock.post(urlEqualTo(ADAPTER_PATH))
+                .inScenario("retry")
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willSetStateTo("silent")
+                .willReturn(aResponse().withStatus(500).withFixedDelay(1_900)));
+        adapter.stubFor(WireMock.post(urlEqualTo(ADAPTER_PATH))
+                .inScenario("retry")
+                .whenScenarioStateIs("silent")
+                .willReturn(okAnswer().withFixedDelay(14_000)));
+
+        long started = System.nanoTime();
+        HttpResponse<String> answer = search(30);
+
+        assertThat(since(started)).isBetween(Duration.ofMillis(12_300), Duration.ofMillis(13_100));
+        assertThat(answer.statusCode()).isEqualTo(200);
+        assertThat(answer.body()).contains("\"status\":\"PARTIAL\"", "\"provider\":\"IGNAV\",\"status\":\"TIMEOUT\"");
+        assertThat(adapter.getAllServeEvents()).as("the call and its retry").hasSize(2);
+        assertThat(redis.hash("quota:IGNAV")).as("both were sent").containsEntry("lifetime", "2");
+    }
+
+    @Test
+    void aSilentSiteCostsItsOwnTimeAndNotTheOffersOfTheOthers() {
+        startThreeSites();
+        answers(serpApi, serpApiOffers().withFixedDelay(10_000));
+
+        long started = System.nanoTime();
+        HttpResponse<String> answer = search(30);
+
+        assertThat(since(started)).isBetween(Duration.ofMillis(3_900), Duration.ofMillis(4_800));
+        assertThat(answer.statusCode()).isEqualTo(200);
+        assertThat(answer.body())
+                .contains(
+                        "\"status\":\"PARTIAL\"",
+                        "\"provider\":\"SERPAPI\",\"status\":\"TIMEOUT\"",
+                        "\"provider\":\"IGNAV\",\"status\":\"OK\"",
+                        "\"provider\":\"SKYROUTE_AIR\",\"status\":\"OK\"");
+        assertThat(OFFER_ID.matcher(answer.body()).results()).hasSizeGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    void withoutRedisOnlySkyRouteAirAnswersAndAllDoWhenItIsBack() {
+        startThreeSites();
+
+        proxy.down();
+        long started = System.nanoTime();
+        HttpResponse<String> without = search(30);
+        assertThat(since(started)).isLessThan(Duration.ofMillis(1_000));
+        assertThat(without.statusCode()).isEqualTo(200);
+        assertThat(without.body())
+                .contains(
+                        "\"status\":\"PARTIAL\"",
+                        "\"provider\":\"IGNAV\",\"status\":\"ERROR\"",
+                        "\"provider\":\"SERPAPI\",\"status\":\"ERROR\"",
+                        "\"provider\":\"SKYROUTE_AIR\",\"status\":\"OK\"");
+        assertThat(adapter.getAllServeEvents()).as("no call without a counter").isEmpty();
+        assertThat(serpApi.getAllServeEvents()).isEmpty();
+
+        proxy.up();
+        assertThat(recovery()).as("the circuits did not open").isLessThan(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void aStopDuringASearchSettlesTheReservationOfEverySite() {
+        startThreeSites();
+        adapterAnswers(okAnswer().withFixedDelay(2_000));
+        answers(serpApi, serpApiOffers().withFixedDelay(1_500));
+        answers(air, airOffers().withFixedDelay(1_000));
+        CompletableFuture<HttpResponse<String>> running = CompletableFuture.supplyAsync(() -> search(30));
+        while (Stream.of(adapter, serpApi, air).anyMatch(site -> requests(site) == 0)) {
+            pause();
+        }
+        assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "1");
+        assertThat(redis.hash("quota:SERPAPI")).containsEntry("lifetime", "1");
+
+        service.close();
+
+        assertThat(running.join().body()).contains("\"status\":\"COMPLETE\"");
+        assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "0");
+        assertThat(redis.hash("quota:SERPAPI")).containsEntry("lifetime", "0");
+        assertThat(redis.redis.keys("search:v2:*")).hasSize(2);
+    }
+
+    @Test
+    void twentySearchesAtOnceAreAnsweredByEverySiteAndNothingIsLeftBehind() {
+        startThreeSites();
+        adapterAnswers(okAnswer().withFixedDelay(500));
+        answers(serpApi, serpApiOffers().withFixedDelay(500));
+        answers(air, airOffers().withFixedDelay(100));
+
+        for (int round = 0; round < 3; round++) {
+            int first = 30 + 20 * round;
+            long started = System.nanoTime();
+            List<CompletableFuture<HttpResponse<String>>> searches = IntStream.range(first, first + 20)
+                    .mapToObj(day -> CompletableFuture.supplyAsync(() -> search(day), Thread::startVirtualThread))
+                    .toList();
+            assertThat(searches)
+                    .extracting(CompletableFuture::join)
+                    .allSatisfy(answer -> assertThat(answer.body()).contains("\"status\":\"COMPLETE\""));
+            assertThat(since(started)).isLessThan(Duration.ofSeconds(5));
+        }
+
+        assertThat(List.of(adapter, serpApi, air))
+                .extracting(site -> site.getAllServeEvents().size())
+                .containsExactly(60, 60, 60);
+        assertThat(redis.hash("quota:IGNAV")).as("all given back").containsEntry("lifetime", "0");
+        assertThat(redis.hash("quota:SERPAPI")).containsEntry("lifetime", "0");
+    }
+
+    /** Every call is sent, fails fast and is tried again, and each of them counts. */
+    @Test
+    void retriesNeverPassTheDailyCap() {
+        startThreeSites("--skyroute.search.circuit.calls-observed=1000");
+        adapterAnswers(aResponse().withStatus(500).withFixedDelay(50));
+
+        List<String> answers = IntStream.range(30, 70)
+                .mapToObj(day -> CompletableFuture.supplyAsync(() -> search(day), Thread::startVirtualThread))
+                .toList()
+                .stream()
+                .map(CompletableFuture::join)
+                .map(HttpResponse::body)
+                .toList();
+
+        assertThat(adapter.getAllServeEvents()).hasSize(30);
+        assertThat(redis.hash("quota:IGNAV")).containsEntry("lifetime", "30");
+        assertThat(answers)
+                .allSatisfy(answer -> assertThat(answer)
+                        .contains("\"status\":\"PARTIAL\"", "\"provider\":\"SKYROUTE_AIR\",\"status\":\"OK\""));
+        assertThat(answers)
+                .filteredOn(answer -> answer.contains("SKIPPED_QUOTA"))
+                .isNotEmpty();
+    }
+
+    /** NFR4.3: after 5 failures of the last 10 calls the site is left alone, and the others still answer. */
+    @Test
+    void aSiteThatKeepsFailingIsLeftAlone() {
+        startThreeSites();
+        answers(air, aResponse().withStatus(500));
+
+        // The start has made one call or more that ended well; each search now adds two that failed.
+        int day = 30;
+        while (!search(day).body().contains("\"provider\":\"SKYROUTE_AIR\",\"status\":\"CIRCUIT_OPEN\"")) {
+            assertThat(++day).as("the circuit did not open").isLessThan(36);
+        }
+        int calls = requests(air);
+        assertThat(calls).isGreaterThanOrEqualTo(5);
+
+        assertThat(search(40).body())
+                .contains("\"status\":\"PARTIAL\"", "\"provider\":\"SKYROUTE_AIR\",\"status\":\"CIRCUIT_OPEN\"");
+        assertThat(requests(air)).isEqualTo(calls);
+    }
+
+    private void startThreeSites(String... settings) {
+        serpApi.start();
+        air.start();
+        answers(serpApi, serpApiOffers());
+        answers(air, airOffers());
+        List<String> all = new ArrayList<>(List.of(
+                "--PROVIDER_SERPAPI_ACTIVE=true",
+                "--PROVIDER_SERPAPI_URL=" + serpApi.baseUrl(),
+                "--PROVIDER_SKYROUTE_AIR_ACTIVE=true",
+                "--PROVIDER_SKYROUTE_AIR_URL=" + air.baseUrl()));
+        all.addAll(List.of(settings));
+        start(all.toArray(String[]::new));
+    }
+
+    private static void answers(WireMockServer site, ResponseDefinitionBuilder answer) {
+        site.stubFor(WireMock.post(urlEqualTo(ADAPTER_PATH)).willReturn(answer));
+    }
+
+    /** Received, also when they are not answered yet. */
+    private static int requests(WireMockServer site) {
+        return site.findAll(postRequestedFor(urlEqualTo(ADAPTER_PATH))).size();
+    }
+
     private void start(String... settings) {
         List<String> arguments = new ArrayList<>(List.of(
                 "--spring.profiles.active=test",
@@ -310,17 +517,18 @@ class WholeServiceTest {
         }
     }
 
-    /** Time until a search is answered again; each try is another search, so none comes from the store. */
+    /** Time until every site answers a search again; each try is another search, so none comes from the store. */
     private Duration recovery() {
         Set<String> stored = redis.redis.keys("search:*");
         long started = System.nanoTime();
-        for (int day = 200; search(day).statusCode() != 200; day++) {
+        for (int day = 200; !search(day).body().contains("\"status\":\"COMPLETE\""); day++) {
             assertThat(since(started)).as("Redis did not come back").isLessThan(Duration.ofSeconds(15));
             pause();
         }
         Duration recovery = since(started);
         redis.redis.delete("quota:IGNAV");
-        adapter.resetRequests();
+        redis.redis.delete("quota:SERPAPI");
+        Stream.of(adapter, serpApi, air).filter(WireMockServer::isRunning).forEach(WireMockServer::resetRequests);
         redis.redis.delete(redis.redis.keys("search:*").stream()
                 .filter(key -> !stored.contains(key))
                 .toList());

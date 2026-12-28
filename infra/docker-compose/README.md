@@ -8,7 +8,7 @@ container with a memory limit, every published port bound to 127.0.0.1. No cloud
 | Command (from this folder) | Starts |
 | --- | --- |
 | `docker compose up -d` | `core`: PostgreSQL, Redis, Keycloak (dev mode, empty `skyroute` realm), Mailpit |
-| `docker compose --profile apps up -d` | core plus the WireMock Ignav stand-in, `provider-ignav`, `search-service`, `api-gateway`, `frontend` |
+| `docker compose --profile apps up -d` | core plus the three WireMock stand-ins, `provider-ignav`, `search-service`, `api-gateway`, `frontend` |
 | `docker compose --profile apps --profile observability up -d` | everything, plus the OpenTelemetry Collector, Jaeger, Prometheus and Grafana |
 | `docker compose --profile apps --profile observability down` | stops and removes the containers (`-v` also deletes the volumes, see "Data that survives") |
 
@@ -31,7 +31,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 PostgreSQL is published on `127.0.0.1:5432` for local tools (psql, an IDE). The gateway and PostgreSQL host ports
 are configurable, see below; every other address is fixed.
 
-Not published: `search-service` (8081), `provider-ignav` (8091), the WireMock stand-in, Redis and the Collector's
+Not published: `search-service` (8081), `provider-ignav` (8091), the three WireMock stand-ins, Redis and the Collector's
 health port. Internal endpoints (`/internal/v1/**`) are reachable only on the
 Compose network.
 
@@ -39,7 +39,7 @@ Compose network.
 
 Copy `.env.example` to `.env` to change a value; never commit `.env`. Without `.env` the same local defaults
 apply. Variables: `GATEWAY_PORT`, `POSTGRES_PORT`, `FRONTEND_ORIGIN`, `API_BASE_URL`, `OTLP_TRACES_URL`,
-`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and those of Ignav and the time limits below.
+`POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and those of the sites and the time limits below.
 
 `docker compose config` prints every value, passwords and the Ignav key included. Do not share or save its output.
 
@@ -56,10 +56,34 @@ create the container again with `docker compose --profile apps up -d provider-ig
 the adapter refuses its settings it keeps restarting, `search-service` waits for it, and
 `docker compose --profile apps logs provider-ignav` names the setting.
 
-### Ignav allowance
+### SerpApi and SkyRoute Air
+
+Two WireMock stand-ins, `serpapi-wiremock` and `skyroute-air-wiremock`, answer in place of these sites until their services
+exist. They have offers only from Bogota to Barcelona; for every other route they answer without offers. Their files are in
+`wiremock/serpapi/` and `wiremock/skyroute-air/`, and WireMock reads them at start: `docker compose restart` the container
+after a change.
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
+| `PROVIDER_SERPAPI_ACTIVE` | `true` | Whether a search asks SerpApi. Set it to `false` before real Ignav calls |
+| `PROVIDER_SKYROUTE_AIR_ACTIVE` | `true` | The same for SkyRoute Air |
+
+After a change create `search-service` again with `docker compose --profile apps up -d search-service`.
+
+To see a site fail, stop its container, or tell the stand-in of SkyRoute Air to fail and then to work again:
+
+```bash
+docker compose exec skyroute-air-wiremock curl -sS -X PUT -d '{"state":"failing"}' http://localhost:8080/__admin/scenarios/skyroute-air/state
+docker compose exec skyroute-air-wiremock curl -sS -X PUT -d '{"state":"Started"}' http://localhost:8080/__admin/scenarios/skyroute-air/state
+```
+
+### Allowance of Ignav and SerpApi
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `SERPAPI_MONTHLY_LIMIT` | 250 | SerpApi calls per UTC month; SerpApi is skipped at 90% of it |
+| `SERPAPI_DAILY_CAP` | 30 | SerpApi calls per UTC day |
+| `SERPAPI_FAILED_CALL_CAP` | 30 | Failed SerpApi calls per UTC day |
 | `IGNAV_LIFETIME_TOTAL` | 1000 | Free Ignav calls in total; Ignav is skipped at 90% of it |
 | `IGNAV_CALLS_ALREADY_USED` | 0 | Calls of that total that the lifetime counter does not hold |
 | `IGNAV_DAILY_CAP` | 30 | Ignav calls per UTC day |
@@ -110,16 +134,16 @@ counters, which have none.
 | Redis | 128 MB |
 | Keycloak | 768 MB |
 | Mailpit | 64 MB |
-| WireMock Ignav stand-in | 384 MB |
+| WireMock stand-ins of Ignav, SerpApi and SkyRoute Air | 384 MB each |
 | api-gateway | 512 MB (heap 384 MB) |
-| search-service | 512 MB (heap 224 MB) |
+| search-service | 704 MB (heap 384 MB) |
 | provider-ignav | 512 MB (heap 256 MB) |
 | frontend | 64 MB |
 | Collector | 256 MB |
 | Jaeger | 512 MB |
 | Prometheus | 384 MB |
 | Grafana | 256 MB |
-| Total | 4,864 MB |
+| Total | 5,824 MB |
 
 `scripts/verify.sh` fails when a container has no limit or the sum reaches 8,192 MB.
 
@@ -129,10 +153,11 @@ counters, which have none.
 | --- | --- | --- | --- |
 | `provider-ignav` to Ignav or the stand-in | 12 s | 6 s | `IGNAV_SEARCH_TIMEOUT_MS`, `IGNAV_LINK_TIMEOUT_MS` |
 | `search-service` to `provider-ignav` | 12.3 s | 6.3 s | `PROVIDER_SEARCH_TIMEOUT_MS`, `PROVIDER_LINK_TIMEOUT_MS` |
+| `search-service` to SerpApi and to SkyRoute Air | 4 s each | - | `PROVIDER_SERPAPI_TIMEOUT_MS`, `PROVIDER_SKYROUTE_AIR_TIMEOUT_MS` |
 | `api-gateway` to `search-service` | 13.5 s | 13.5 s | `SEARCH_SERVICE_TIMEOUT_MS` |
 | Browser to `api-gateway` | 15 s | 15 s | - |
 
-Each inner limit fires first. A container that stops gives its running requests 14 s to end, and Compose kills it after 20 s. The variables are in milliseconds and `scripts/verify.sh` checks their order. A
+Each inner limit fires first, and the time of a site includes its one retry. A container that stops gives its running requests 14 s to end, and Compose kills it after 20 s. The variables are in milliseconds and `scripts/verify.sh` checks their order. A
 request waits at most 500 ms for one of the 50 connections between the gateway and `search-service`, then gets a `503`;
 each use of Redis is abandoned after 200 ms.
 
@@ -141,7 +166,7 @@ each use of Redis is abandoned after 200 ms.
 From the repository root:
 
 ```bash
-bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, no typed airport text in traces, the stored result, booking links, a Redis restart and the failure path
+bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, no typed airport text in traces, the comparison of three sites, the stored result, booking links, a Redis restart, one site stopped and every site stopped
 bash scripts/measure-search.sh  # cached search, airports, offer details, a known link, large results and 20 searches at once; prints p50 and p95 (local only)
 ```
 
@@ -153,7 +178,7 @@ The browser tests run against the same running stack, from the `frontend` folder
 ## Health
 
 Each service has a Docker health check and starts only when the service it calls is healthy
-(stand-in, then `provider-ignav`, then `search-service`, then `api-gateway`, then `frontend`). `search-service` waits only for Redis to
+(stand-ins, then `provider-ignav`, then `search-service`, then `api-gateway`, then `frontend`). `search-service` waits only for Redis to
 start, because it also runs without it. The Collector image
 has no shell, so it has no Docker health check; `verify.sh` checks its health extension instead. A container
 that is not healthy is named by `docker compose ps`.

@@ -14,6 +14,9 @@ public interface SearchMetricsPort {
     /** Runs the part of the search that gets the offers, inside its span. */
     ProviderRun observe(Provider provider, boolean fromCache, Supplier<ProviderRun> run);
 
+    /** An error of this service in the part of one provider; it becomes an outcome of that provider only. */
+    void unexpectedError(Provider provider, Throwable error);
+
     void outcome(OutcomeReport report);
 
     /**

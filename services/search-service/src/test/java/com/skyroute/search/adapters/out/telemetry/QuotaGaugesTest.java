@@ -8,6 +8,7 @@ import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -23,8 +24,8 @@ class QuotaGaugesTest {
 
     private QuotaGauges gauges(ProviderProfile of) {
         return new QuotaGauges(
-                of,
-                () -> {
+                List.of(of),
+                provider -> {
                     if (counters.get() == null) {
                         throw new StoreUnavailableException("down", null);
                     }
@@ -70,6 +71,51 @@ class QuotaGaugesTest {
     }
 
     @Test
+    void everyProviderWithALimitHasItsOwnGaugesAndOneThatCannotBeReadDoesNotHideTheOthers() {
+        meters.clear();
+        Provider[] down = {null};
+        QuotaGauges several = new QuotaGauges(
+                List.of(
+                        profile,
+                        new ProviderProfile(
+                                Provider.SERPAPI,
+                                Duration.ofSeconds(4),
+                                Duration.ofMinutes(30),
+                                null,
+                                0,
+                                250,
+                                30,
+                                30,
+                                90),
+                        new ProviderProfile(
+                                Provider.SKYROUTE_AIR, Duration.ofSeconds(4), null, null, 0, null, null, null, 100)),
+                provider -> {
+                    if (provider == down[0]) {
+                        throw new IllegalStateException("not readable");
+                    }
+                    return provider == Provider.IGNAV
+                            ? Map.of(QuotaLimit.LIFETIME, 7L)
+                            : Map.of(QuotaLimit.LIFETIME, 9L, QuotaLimit.MONTH, 9L);
+                },
+                meters);
+
+        several.refresh();
+
+        assertThat(gauge("skyroute.quota.used", "lifetime")).isEqualTo(7);
+        assertThat(gauge("SERPAPI", "skyroute.quota.used", "month")).isEqualTo(9);
+        assertThat(gauge("SERPAPI", "skyroute.quota.cutoff", "month")).isEqualTo(225);
+        assertThat(meters.find("skyroute.quota.used")
+                        .tag("provider", "SKYROUTE_AIR")
+                        .gauge())
+                .isNull();
+
+        down[0] = Provider.IGNAV;
+        several.refresh();
+        assertThat(gauge("skyroute.quota.used", "lifetime")).isNaN();
+        assertThat(gauge("SERPAPI", "skyroute.quota.used", "month")).isEqualTo(9);
+    }
+
+    @Test
     void isNotANumberBeforeTheFirstReadAndWhileTheCountersCannotBeRead() {
         assertThat(gauge("skyroute.quota.used", "lifetime")).isNaN();
         counters.set(Map.of(QuotaLimit.LIFETIME, 1L));
@@ -83,8 +129,12 @@ class QuotaGaugesTest {
     }
 
     private double gauge(String name, String limit) {
+        return gauge("IGNAV", name, limit);
+    }
+
+    private double gauge(String provider, String name, String limit) {
         return meters.get(name)
-                .tag("provider", "IGNAV")
+                .tag("provider", provider)
                 .tag("limit", limit)
                 .gauge()
                 .value();

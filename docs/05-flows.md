@@ -14,32 +14,41 @@ sequenceDiagram
   FE->>GW: POST /api/v1/searches
   GW->>SS: forward with X-Correlation-Id (lowercase UUID)
   par for each active provider
-    SS->>R: cached result?
+    SS->>R: cached result? (not for SkyRoute Air)
     alt cache hit
       R-->>SS: offers
-    else cache miss and quota available
+    else circuit open
+      SS-->>SS: mark as CIRCUIT_OPEN
+    else quota exhausted
+      SS->>R: reserve one call (refused)
+      SS-->>SS: mark as SKIPPED_QUOTA
+    else call allowed
       SS->>R: reserve one call (checks every limit and counts it in one step)
-      SS->>P: POST /internal/v1/offers/search (12.3 s budget for Ignav)
+      SS->>P: POST /internal/v1/offers/search (budget 12.3 s for Ignav, 4 s for the others)
+      opt failed within 2 s with no connection, a lost connection or a 5xx
+        SS->>R: settle, then reserve again after 200 ms
+        SS->>P: the same search once more, in the time that is left
+      end
       P-->>SS: offers (common model), real or WireMock
       SS->>R: store with TTL; settle the reservation
-    else circuit open or quota exhausted
-      SS-->>SS: mark as CIRCUIT_OPEN or SKIPPED_QUOTA
     end
   end
-  SS->>SS: convert currency, normalize, de-duplicate by fingerprint, rank, tag
+  SS->>SS: convert currency, normalize, de-duplicate by fingerprint, rank best first, tag
   SS-->>GW: COMPLETE or PARTIAL result (503 when no provider answered)
   GW-->>FE: 200 OK
 ```
 
-Text fallback: the gateway forwards the search with the correlation ID; `search-service` asks every active provider at the same time, each from the cache when it can, otherwise with a call reserved against its quota first and settled afterwards, so that only a real call that was sent stays counted; skipped providers are marked; the results are converted, merged, ranked and tagged, and returned as `COMPLETE` or `PARTIAL`.
+Text fallback: the gateway forwards the search with the correlation ID; `search-service` asks every active provider at the same time, each from the cache when it can, otherwise with a call reserved against its quota first and settled afterwards, so that only a real call that was sent stays counted; a call that failed fast is made once more with a reservation of its own; providers that were skipped or have an open circuit are marked; the results are converted, merged, ranked and tagged, and returned as `COMPLETE` or `PARTIAL`.
 
 Notes:
 
-- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search ends within 13.1 s; Ignav has a budget of 12.3 s, and a provider's single retry happens inside that budget and only after a fast failure (connection refused or HTTP 5xx), never after a timeout.
+- Parallel calls use Java virtual threads (`Executors.newVirtualThreadPerTaskExecutor()`) or `CompletableFuture`. The whole search ends within 13.1 s; Ignav has a budget of 12.3 s and the others 4 s. A provider's single retry happens inside its budget, 200 ms after a failure within the first 2 s: no connection, a connection lost before the whole answer arrived, or HTTP 5xx. It is never made when a connected provider does not answer in time. After a lost connection or a 5xx the first call may have been real, so both calls may count against the allowance.
+- Each provider has its own circuit. It opens when half of the last 10 calls failed; for 30 s the provider is not called and shows `CIRCUIT_OPEN`. Then one call tries it, and the circuit closes when that call works. A retry is made only while the circuit is closed.
 - When at least one provider answers, its offers are returned even if others failed. When none answers, the answer is `503 /problems/no-provider-available`; when all were skipped for quota it is `200` `PARTIAL` with no offers.
 - Settling keeps every real call that was sent, also after a timeout, and gives back a simulated one and one that never reached the provider (see [Caching and quota strategy](03-providers.md#caching-and-quota-strategy)). Settling and storing run at the same time and take at most 200 ms.
-- When Redis cannot be reached, no provider is called and the search answers `503 /problems/no-provider-available`.
-- In phase 1 `search-service` calls only `provider-ignav`, without retry.
+- When Redis cannot be reached, the providers with a limit are not called and show `ERROR`. SkyRoute Air has none, so the search answers `200` `PARTIAL` with its offers, and `503 /problems/no-provider-available` only when it fails too.
+- Offer details come from the stored search. SkyRoute Air is never stored, so `GET /api/v1/offers/{offerId}` asks it for the offer as it is now, without a retry, and answers `410` when it is no longer sold.
+- Until `provider-serpapi` and `skyroute-air` exist, stand-ins of the local stack answer in their place.
 - Phase 4 (optional): stream results progressively with Server-Sent Events, so the frontend renders each provider as it responds.
 
 ## Booking link on request
