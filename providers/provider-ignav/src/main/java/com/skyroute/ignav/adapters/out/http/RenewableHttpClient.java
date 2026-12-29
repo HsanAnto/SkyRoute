@@ -1,3 +1,6 @@
+// Same class as services/search-service/src/main/java/com/skyroute/search/adapters/out/http/RenewableHttpClient.java
+// on purpose: services share no code (ADR 0004). Change both files together: scripts/check-client-copies.sh fails when
+// they differ in more than the path above and the package.
 package com.skyroute.ignav.adapters.out.http;
 
 import java.io.IOException;
@@ -20,7 +23,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 
 /**
- * One HTTP client for all calls to Ignav, which can close the connection of a call that ended early at once.
+ * One HTTP client for all calls to one site, which can close the connection of a call that ended early at once.
  *
  * <p>Java's client alone cannot: closing an answer early only shuts down the sending side, and the socket stays open until
  * the thread of the client wakes up, up to 3 s later. {@link HttpClient#shutdown()} wakes it and lets the other calls run

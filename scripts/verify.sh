@@ -12,7 +12,8 @@
 # with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
 #
-# It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh).
+# It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh), and
+# when the two copies of RenewableHttpClient.java differ (scripts/check-client-copies.sh).
 #
 # In Redis it deletes only the stored results and links (keys that start with search:) and its own hash quota:VERIFY. The quota
 # counters of the providers are not touched.
@@ -29,6 +30,8 @@ cd "$(dirname "$0")/.."
 . scripts/require-stand-in.sh
 printf '== Real Ignav calls\n'
 require_stand_in || exit 1
+printf '\n== The two copies of the HTTP client\n'
+bash scripts/check-client-copies.sh || exit 1
 
 COMPOSE_FILE="infra/docker-compose/docker-compose.yml"
 GATEWAY_URL="${GATEWAY_URL:-}"
