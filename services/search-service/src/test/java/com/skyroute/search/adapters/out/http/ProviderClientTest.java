@@ -52,6 +52,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterAll;
@@ -408,6 +409,52 @@ class ProviderClientTest {
                     OutcomeReason.TOO_LARGE);
 
             server.awaitClosed();
+        }
+    }
+
+    /** Closing one connection at once must not touch the calls beside it, whether they read an answer or still wait. */
+    @RepeatedTest(5)
+    void aTooLargeAnswerDisturbsNoOtherCall() throws Exception {
+        answers(ok("{\"provider\":\"IGNAV\",\"realCall\":false,\"offers\":[" + OFFER + "]}")
+                .withChunkedDribbleDelay(10, 600));
+        liveAnswers(ok(OFFER).withFixedDelay(600));
+        linkAnswers(ok(" ".repeat(ProviderAnswerReader.MAX_SEARCH_BYTES)));
+        // Long limits: a slow start of the test is no disturbance.
+        Duration limit = Duration.ofSeconds(10);
+        ProviderClient client = new ProviderClient(
+                Provider.IGNAV,
+                RestClient.builder(),
+                URI.create(ADAPTER.baseUrl()),
+                new ProviderClient.Limits(limit, limit),
+                executor);
+        List<Future<ProviderAnswer>> searches = new ArrayList<>();
+        List<Future<LiveCheck>> checks = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            searches.add(executor.submit(() -> {
+                try (CallPlace place = client.takePlace().orElseThrow()) {
+                    return place.search(REQUEST, RESERVATION, limit);
+                }
+            }));
+            checks.add(executor.submit(() -> {
+                try (CallPlace place = client.takePlace().orElseThrow()) {
+                    return place.liveOffer("ign-1", new Passengers(2, 1, 0), RESERVATION, limit);
+                }
+            }));
+        }
+
+        for (int i = 0; i < 10; i++) {
+            Thread.sleep(30);
+            try (CallPlace place = client.takePlace().orElseThrow()) {
+                assertThat(place.bookingLink(TOKEN, 1, RESERVATION, limit).callResult())
+                        .isEqualTo(CallResult.UNCERTAIN);
+            }
+        }
+
+        for (Future<ProviderAnswer> search : searches) {
+            assertThat(search.get(15, TimeUnit.SECONDS).offers()).hasSize(1);
+        }
+        for (Future<LiveCheck> check : checks) {
+            assertThat(check.get(15, TimeUnit.SECONDS).state()).isEqualTo(LiveCheck.State.FOUND);
         }
     }
 
