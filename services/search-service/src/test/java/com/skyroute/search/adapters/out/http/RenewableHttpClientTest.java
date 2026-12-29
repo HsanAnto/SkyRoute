@@ -155,7 +155,8 @@ class RenewableHttpClientTest {
     }
 
     private HttpRequest request(String path) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path))
+        return HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path))
                 .timeout(Duration.ofSeconds(10))
                 .build();
     }
