@@ -20,7 +20,9 @@ import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.skyroute.search.contract.OpenApiContract;
 import com.skyroute.search.support.SpanRecorder;
 import com.skyroute.search.support.ThreeSitesTest;
+import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -185,6 +187,85 @@ class ThreeSitesIntegrationTest extends ThreeSitesTest {
                 .extracting(event -> event.getRequest().header("X-Correlation-Id"))
                 .extracting(HttpHeader::firstValue)
                 .containsOnly(CORRELATION_ID);
+    }
+
+    @Test
+    void oneTraceShowsTheThreeSitesTheirCallsAndTheRetryWithOneCorrelationId() {
+        fails(ADAPTER, 500);
+
+        search(validSearch());
+
+        List<SpanData> spans = recorder.spans(tracing);
+        assertThat(spans).allSatisfy(span -> {
+            assertThat(tag(span, "correlation.id")).as(span.getName()).isEqualTo(CORRELATION_ID);
+            assertThat(span.getTraceId()).isEqualTo(spans.getFirst().getTraceId());
+        });
+        assertThat(spans)
+                .filteredOn(span -> span.getName().equals("provider.search"))
+                .extracting(span -> tag(span, "provider") + " " + tag(span, "status"))
+                .containsExactlyInAnyOrder("IGNAV ERROR", "SERPAPI OK", "SKYROUTE_AIR OK");
+        assertThat(spans)
+                .filteredOn(span -> span.getName().equals("provider.call"))
+                .extracting(span -> tag(span, "provider") + " " + tag(span, "attempt") + " " + tag(span, "status"))
+                .containsExactlyInAnyOrder("IGNAV 1 ERROR", "IGNAV 2 ERROR", "SERPAPI 1 OK", "SKYROUTE_AIR 1 OK");
+        assertThat(spans)
+                .filteredOn(span -> span.getName().equals("provider.search"))
+                .extracting(SpanData::getParentSpanId)
+                .as("side by side under the request")
+                .hasSize(3)
+                .containsOnly(spans.stream()
+                        .filter(span -> span.getKind() == SpanKind.SERVER)
+                        .findFirst()
+                        .orElseThrow()
+                        .getSpanId());
+    }
+
+    // ---- the header for the gateway (BR7.2)
+
+    @Test
+    void aSearchTellsTheGatewayItsKindAndWhetherItCameFromTheStore() {
+        String roundTrip = validSearch()
+                .replace(
+                        "\"passengers\"",
+                        "\"returnDate\":\"%s\",\"passengers\""
+                                .formatted(departure().plusDays(7)));
+
+        assertThat(summary(search(validSearch()))).containsExactly("ONE_WAY;LIVE");
+        assertThat(summary(search(validSearch()))).containsExactly("ONE_WAY;STORED");
+        assertThat(summary(search(roundTrip))).containsExactly("ROUND_TRIP;LIVE");
+        assertThat(summary(search(roundTrip))).containsExactly("ROUND_TRIP;STORED");
+    }
+
+    @Test
+    void aSearchWithoutAnyAnswerTellsItsKindToo() {
+        fails(ADAPTER, 500);
+        fails(SERPAPI, 500);
+        fails(SKYROUTE_AIR, 500);
+
+        HttpResponse<String> response = search(validSearch());
+
+        assertProblem(response, 503, "/problems/no-provider-available");
+        assertThat(summary(response)).containsExactly("ONE_WAY;LIVE");
+    }
+
+    @Test
+    void everythingThatIsNoValidSearchHasNoSuchHeader() {
+        fails(SKYROUTE_AIR, 500);
+
+        HttpResponse<String> liveCheck = details(airId(AIR_ID));
+
+        assertThat(liveCheck.statusCode()).isEqualTo(503);
+        assertThat(List.of(
+                        search("{}"),
+                        search("[]"),
+                        liveCheck,
+                        get("/api/v1/airports?query=bog"),
+                        get("/api/v1/unknown")))
+                .allSatisfy(response -> assertThat(summary(response)).isEmpty());
+    }
+
+    private static List<String> summary(HttpResponse<String> response) {
+        return response.headers().allValues("X-Search-Summary");
     }
 
     /** BR4.3: the offer of the other site keeps its own ID, so its details and its link are its own. */

@@ -13,6 +13,7 @@ import java.util.Map;
  *
  * @param status the outcome
  * @param reason why there are no offers, or {@code null}
+ * @param received offers the call brought, before any was left out; 0 without a call
  * @param offers the usable offers
  * @param leftOut offers left out, by reason
  * @param fromCache whether they come from a stored result
@@ -21,17 +22,18 @@ import java.util.Map;
 public record ProviderRun(
         ProviderStatus status,
         OutcomeReason reason,
+        int received,
         List<ProviderOffer> offers,
         Map<LeftOutReason, Integer> leftOut,
         boolean fromCache,
         CallResult callResult) {
 
     static ProviderRun stored(StoredResult result) {
-        return new ProviderRun(ProviderStatus.OK, null, result.offers(), Map.of(), true, null);
+        return new ProviderRun(ProviderStatus.OK, null, 0, result.offers(), Map.of(), true, null);
     }
 
     static ProviderRun notCalled(ProviderStatus status, OutcomeReason reason) {
-        return new ProviderRun(status, reason, List.of(), Map.of(), false, null);
+        return new ProviderRun(status, reason, 0, List.of(), Map.of(), false, null);
     }
 
     /** A provider that sent offers but none that can be used counts as failed (BR3.2). */
@@ -40,6 +42,7 @@ public record ProviderRun(
         return new ProviderRun(
                 noneUsable ? ProviderStatus.ERROR : answer.status(),
                 noneUsable ? OutcomeReason.NO_USABLE_OFFER : answer.reason(),
+                answer.offers().size(),
                 screened.usable(),
                 screened.leftOut(),
                 false,

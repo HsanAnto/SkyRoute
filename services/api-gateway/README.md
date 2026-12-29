@@ -17,7 +17,10 @@ It:
   booking link;
 - leaves the text typed in an airport field out of its spans and its log: spans show `/api/v1/airports` without the
   query, and a failed route is logged without the address;
-- removes any `X-User-Id` sent by a client;
+- removes any `X-User-Id` or `X-Search-Summary` sent by a client;
+- measures each search from its arrival to the end of its answer. The trip type and whether the answer came from the store
+  are in `X-Search-Summary`, an internal header of `search-service` that is removed from every answer. The body is never
+  read;
 - exports traces over OTLP HTTP and exposes Prometheus metrics on the management port. Metrics are not pushed to the
   Collector, which takes only traces.
 
@@ -59,6 +62,27 @@ The default profile is `local`.
 Fixed in `application.yml`: a 1 s connect timeout, 4 s for any later route without a limit of its own, CORS max age 10
 minutes, and a pool of 50 connections to `search-service` where a request waits at most 500 ms for a free one. Logs are
 ECS JSON on standard output. No secret is needed.
+
+## Measure
+
+`skyroute_search_time_seconds` is a histogram of the `POST /api/v1/searches` requests:
+
+| Label | Values |
+| --- | --- |
+| `trip_type` | `one_way`, `round_trip`, `unknown` |
+| `source` | `live` (a site was asked), `stored`, `unknown` |
+| `answered` | `true` for a `200`, `false` for the rest |
+
+A search is `unknown` when `search-service` said nothing about it: it could not be reached, took too long, or the browser
+left first. A refused search (4xx) is not measured. The targets 0.3, 5 and 10 s are limits of the histogram, so the share
+inside a target is exact. At http://localhost:9090, for new one-way searches:
+
+```text
+sum(increase(skyroute_search_time_seconds_bucket{trip_type="one_way",source="live",answered="true",le="5.0"}[1d]))
+  / sum(increase(skyroute_search_time_seconds_count{trip_type="one_way",source="live",answered="true"}[1d]))
+```
+
+The Grafana dashboard "Search across providers" shows the four combinations beside the sites.
 
 ## Test
 

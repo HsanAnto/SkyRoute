@@ -90,14 +90,19 @@ public class ProblemAdvice {
                 request));
     }
 
-    @ExceptionHandler(NoProviderAvailableException.class)
-    ResponseEntity<ProblemDetail> noProvider(HttpServletRequest request) {
-        return answer(problem(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                NO_PROVIDER_AVAILABLE,
-                "No provider available",
-                "No flight provider answered. Try again in a moment.",
-                request));
+    /** A search also says what kind it was, as in its {@code 200}; the other routes have nothing to say. */
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> noProvider(NoProviderAvailableException ex, HttpServletRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        ex.summary().ifPresent(summary -> headers.set(SearchController.SUMMARY_HEADER, summary.text()));
+        return answer(
+                problem(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        NO_PROVIDER_AVAILABLE,
+                        "No provider available",
+                        "No flight provider answered. Try again in a moment.",
+                        request),
+                headers);
     }
 
     @ExceptionHandler(ProviderPausedException.class)

@@ -31,6 +31,8 @@ spring:
           default-filters:
             # C8: X-User-Id is set only by the gateway (from the JWT, phase 3); a browser value never passes.
             - RemoveRequestHeader=X-User-Id
+            # C8: only search-service writes this one, on its answers; the gateway removes it there too (NFR9.5).
+            - RemoveRequestHeader=X-Search-Summary
           routes:
             - id: search-service
               uri: ${skyroute.gateway.search-service-url}

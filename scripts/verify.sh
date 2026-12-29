@@ -4,10 +4,11 @@
 #   bash scripts/verify.sh
 #
 # Steps: real Ignav calls are off, order of the time limits, memory limits, start core (healthy within 180 s), start
-# apps and observability (healthy within 5 minutes), Redis memory settings, airports, search through the gateway, only
-# simulated calls, its trace in Jaeger by correlation ID, no typed airport text in the traces, a comparison of the three
-# sites and its trace, the live details of SkyRoute Air, the same search from the store and its offer details, booking
-# links on request, counters and recovery after a Redis restart, partial answer with the adapter stopped and no answer
+# apps and observability (healthy within 5 minutes), Redis memory settings, airports, search through the gateway without
+# its internal header, only simulated calls, its trace in Jaeger by correlation ID, no typed airport text in the traces,
+# a comparison of the three sites and its trace with a call to each, the live details of SkyRoute Air, the same search
+# from the store and its offer details, a round trip, booking links on request, every query of the dashboard "Search
+# across providers", counters and recovery after a Redis restart, partial answer with the adapter stopped and no answer
 # with every site stopped, container memory use. Exits non-zero on any failure. The stack is left running; tear it down
 # with
 #   docker compose -f infra/docker-compose/docker-compose.yml --profile apps --profile observability down
@@ -19,9 +20,9 @@
 # counters of the providers are not touched.
 #
 # Environment: VERIFY_SKIP_PREPARE=1 skips building and pulling images before the timed start (CI does both in
-# earlier steps). GATEWAY_URL and JAEGER_URL override the published addresses. Without GATEWAY_URL the gateway
-# address uses the host port Compose actually published (GATEWAY_PORT from the shell or infra/docker-compose/.env,
-# default 8080), read with `docker compose port` once the stack is up.
+# earlier steps). GATEWAY_URL, JAEGER_URL and PROMETHEUS_URL override the published addresses. Without GATEWAY_URL the
+# gateway address uses the host port Compose actually published (GATEWAY_PORT from the shell or
+# infra/docker-compose/.env, default 8080), read with `docker compose port` once the stack is up.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -36,12 +37,16 @@ bash scripts/check-copied-files.sh || exit 1
 COMPOSE_FILE="infra/docker-compose/docker-compose.yml"
 GATEWAY_URL="${GATEWAY_URL:-}"
 JAEGER_URL="${JAEGER_URL:-http://127.0.0.1:16686}"
+PROMETHEUS_URL="${PROMETHEUS_URL:-http://127.0.0.1:9090}"
+DASHBOARD="infra/docker-compose/grafana/dashboards/search-across-providers.json"
 MEMORY_CEILING_MB=8192
 CORE_BUDGET_S=180
 APPS_BUDGET_S=300
 TRACE_POLL_INTERVAL_S=2
 TRACE_POLL_MAX_S=30
 REDIS_RECOVERY_S=10
+# Two readings of Prometheus, which reads every 15 s, and some room.
+METRICS_MAX_S=45
 
 FAILURES=0
 WORK_DIR="$(mktemp -d)"
@@ -149,14 +154,51 @@ traces_of() {
 # Counts the spans of a kind in these traces: 2 is a server span and 3 a client span.
 spans_of_kind() { printf '%s' "$1" | { grep -o -E "\"kind\": *$2\b" || true; } | wc -l | tr -d ' '; }
 
+# Whether these traces have a span with this name for this site. Each span is put on a line of its own first.
+has_site_span() {
+  printf '%s' "$1" | tr -d '\n' | sed 's/{ *"traceId"/\n&/g' \
+    | grep -E "\"name\": *\"$2\"" | grep -E "\"stringValue\": *\"$3\"" >/dev/null
+}
+
+# The queries of the dashboard, one on each line: the panel and the letter of the query, a tab, the query. In the file
+# every title, letter and query is on a line of its own.
+dashboard_queries() {
+  tr -d '\r' <"$DASHBOARD" | awk '
+    function text(line) {
+      sub(/^[^:]*: *"/, "", line); sub(/",?$/, "", line); gsub(/\\"/, "\"", line)
+      return line
+    }
+    /^ *"title": / { title = text($0) }
+    /^ *"refId": / { letter = text($0) }
+    /^ *"expr": / { printf "%s / %s\t%s\n", title, letter, text($0) }'
+}
+
+# The queries that may have no data in this check, each with its reason. Prints nothing for all the others.
+why_no_data() {
+  case "$1" in
+    'Retries, offers not grouped and offers left out / C') printf 'the stand-ins send no offer that has to be left out' ;;
+  esac
+}
+
+# Says whether the last search answer kept the header that only the gateway may see (C8).
+check_summary_is_hidden() {
+  if grep -q -i '^x-search-summary:' "$WORK_DIR/headers"; then
+    fail "the answer $STATUS has the internal header X-Search-Summary"
+  else
+    pass "the answer $STATUS does not have the internal header X-Search-Summary"
+  fi
+}
+
 # POSTs a search from BOG with the given correlation ID, the given number of days ahead (30 when absent), to the given
-# airport (MAD when absent). Sets STATUS, BODY and ECHOED_ID.
+# airport (MAD when absent), and back the given number of days ahead (one way when absent). Sets STATUS, BODY and
+# ECHOED_ID.
 search() {
-  local correlation_id="$1" destination="${3:-MAD}" departure
+  local correlation_id="$1" destination="${3:-MAD}" departure back=""
   departure="$(date -u -d "+${2:-30} days" +%F)"
+  if [ -n "${4:-}" ]; then back="\"returnDate\":\"$(date -u -d "+$4 days" +%F)\","; fi
   STATUS="$(curl -sS -o "$WORK_DIR/body" -D "$WORK_DIR/headers" -w '%{http_code}' --max-time 15 \
     -H 'Content-Type: application/json' -H "X-Correlation-Id: $correlation_id" \
-    --data "{\"origin\":\"BOG\",\"destination\":\"$destination\",\"departureDate\":\"$departure\",\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
+    --data "{\"origin\":\"BOG\",\"destination\":\"$destination\",\"departureDate\":\"$departure\",$back\"passengers\":{\"adults\":1},\"cabin\":\"ECONOMY\",\"currency\":\"USD\"}" \
     "$GATEWAY_URL/api/v1/searches" || true)"
   BODY="$(cat "$WORK_DIR/body" 2>/dev/null || true)"
   ECHOED_ID="$(grep -i '^x-correlation-id:' "$WORK_DIR/headers" 2>/dev/null | head -n 1 | cut -d: -f2- | tr -d ' \r' || true)"
@@ -314,6 +356,7 @@ if [ "$ECHOED_ID" = "$happy_id" ]; then
 else
   fail "gateway echoed '$ECHOED_ID' instead of '$happy_id'"
 fi
+check_summary_is_hidden
 
 on_request="$(printf '%s' "$BODY" | { grep -o '"bookingLinkOnRequest":true' || true; } | wc -l | tr -d ' ')"
 # The tokens of the stand-in start with "stand-in-".
@@ -422,18 +465,22 @@ compare_started=$SECONDS
 compare_complete=0
 while [ $((SECONDS - compare_started)) -le "$TRACE_POLL_MAX_S" ]; do
   traces="$(traces_of "$compare_id")"
-  if printf '%s' "$traces" | grep -q '"stringValue": *"IGNAV"' \
-    && printf '%s' "$traces" | grep -q '"stringValue": *"SERPAPI"' \
-    && printf '%s' "$traces" | grep -q '"stringValue": *"SKYROUTE_AIR"'; then
+  missing_spans=""
+  for site in IGNAV SERPAPI SKYROUTE_AIR; do
+    for span in provider.search provider.call; do
+      has_site_span "$traces" "$span" "$site" || missing_spans="$missing_spans $site:$span"
+    done
+  done
+  if [ -z "$missing_spans" ]; then
     compare_complete=1
     break
   fi
   sleep "$TRACE_POLL_INTERVAL_S"
 done
 if [ "$compare_complete" = "1" ]; then
-  pass "the trace has a span for each site after $((SECONDS - compare_started)) s"
+  pass "the trace has a span for each site and for its call after $((SECONDS - compare_started)) s"
 else
-  fail "no span for each of the three sites for correlation.id $compare_id within ${TRACE_POLL_MAX_S} s"
+  fail "spans missing for correlation.id $compare_id after ${TRACE_POLL_MAX_S} s:$missing_spans"
 fi
 
 # ------------------------------------------------------------------------------------------------ stored results
@@ -452,6 +499,21 @@ if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"approximatePrice":tr
   pass "200 with the offer details in EUR"
 else
   fail "expected 200 with the offer details, got status $STATUS: $BODY"
+fi
+
+# ------------------------------------------------------------------------------------------------ round trip
+step "Round trip, asked and then from the store"
+search "$(new_correlation_id)" 30 MAD 37
+if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' && site_is IGNAV OK false; then
+  pass "200 COMPLETE with Ignav asked"
+else
+  fail "expected 200 COMPLETE with Ignav asked, got status $STATUS: $BODY"
+fi
+search "$(new_correlation_id)" 30 MAD 37
+if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
+  pass "200 from the store"
+else
+  fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
 fi
 
 # ------------------------------------------------------------------------------------------------ booking links
@@ -477,6 +539,47 @@ if [ "$STATUS" = "200" ] && [ "$BODY" = '{"available":false}' ]; then
 else
   fail "expected 200 with available false, got status $STATUS: $BODY"
 fi
+
+# ------------------------------------------------------------------------------------------------ dashboard
+step "Every query of the dashboard Search across providers (at most ${METRICS_MAX_S} s for two readings of Prometheus)"
+# The time ranges that Grafana fills in are the last 10 minutes here, which hold the searches above.
+pending="$(dashboard_queries | sed -E 's/\$__(range|rate_interval)/10m/g')"
+query_count="$(printf '%s\n' "$pending" | grep -c . || true)"
+if [ "$query_count" = "0" ] || [ "$query_count" != "$(grep -c '"expr"' "$DASHBOARD")" ]; then
+  fail "read $query_count queries from $DASHBOARD, which has another number"
+fi
+metrics_started=$SECONDS
+queries_with_data=0
+while true; do
+  without_data=""
+  must_have_data=0
+  while IFS=$'\t' read -r panel query; do
+    [ -n "$panel" ] || continue
+    answer="$(curl -sS --max-time 10 -G "$PROMETHEUS_URL/api/v1/query" --data-urlencode "query=$query" || true)"
+    case "$answer" in
+      *'"status":"error"'*) fail "$panel: Prometheus refuses the query: $answer" ;;
+      *'"status":"success"'*'"result":[]'* | *'"NaN"'* | '')
+        without_data="$without_data$panel"$'\t'"$query"$'\n'
+        [ -n "$(why_no_data "$panel")" ] || must_have_data=$((must_have_data + 1))
+        ;;
+      *'"status":"success"'*) queries_with_data=$((queries_with_data + 1)) ;;
+      *) fail "$panel: Prometheus answered something else: $answer" ;;
+    esac
+  done <<<"$pending"
+  pending="$without_data"
+  if [ "$must_have_data" = "0" ] || [ $((SECONDS - metrics_started)) -ge "$METRICS_MAX_S" ]; then break; fi
+  sleep 5
+done
+pass "$queries_with_data of $query_count queries have data after $((SECONDS - metrics_started)) s"
+while IFS=$'\t' read -r panel query; do
+  [ -n "$panel" ] || continue
+  reason="$(why_no_data "$panel")"
+  if [ -n "$reason" ]; then
+    printf '      no data, as expected: %s (%s)\n' "$panel" "$reason"
+  else
+    fail "$panel has no data: $query"
+  fi
+done <<<"$pending"
 
 # ------------------------------------------------------------------------------------------------ Redis restart
 step "Redis restart: counters stay and searches come back within ${REDIS_RECOVERY_S} s"
@@ -530,6 +633,7 @@ if [ "$ECHOED_ID" = "$failure_id" ]; then
 else
   fail "failure answer echoed '$ECHOED_ID' instead of '$failure_id'"
 fi
+check_summary_is_hidden
 press "$offer_id"
 if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ]; then
   pass "a link that is known still answers 200"

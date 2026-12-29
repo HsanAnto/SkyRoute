@@ -7,6 +7,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.skyroute.search.application.CircuitPort.Pass;
+import com.skyroute.search.application.CircuitState;
 import com.skyroute.search.domain.BreakerSettings;
 import com.skyroute.search.domain.Provider;
 import java.time.Duration;
@@ -201,6 +202,21 @@ class SiteCircuitTest {
         assertThat(circuit.takeWhileClosed()).as("it never takes the trial").isEmpty();
         assertThat(circuit.take()).isPresent();
         assertThat(circuit.takeWhileClosed()).isEmpty();
+    }
+
+    @Test
+    void theStateForTheMetricStaysOpenUntilASearchTriesTheSite() {
+        assertThat(circuit.state()).isEqualTo(CircuitState.CLOSED);
+
+        fail(10);
+        assertThat(circuit.state()).isEqualTo(CircuitState.OPEN);
+        advance(Duration.ofSeconds(31));
+        assertThat(circuit.state()).as("nobody has asked yet").isEqualTo(CircuitState.OPEN);
+
+        Pass trial = circuit.take().orElseThrow();
+        assertThat(circuit.state()).isEqualTo(CircuitState.TRIAL);
+        trial.good();
+        assertThat(circuit.state()).isEqualTo(CircuitState.CLOSED);
     }
 
     @Test

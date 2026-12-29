@@ -24,7 +24,7 @@ The first `--profile apps` start builds the four images; rebuild after a code ch
 | http://localhost:4318 | Collector OTLP HTTP receiver (browser spans) |
 | http://localhost:16686 | Jaeger UI (search by tag `correlation.id=<id>`) |
 | http://localhost:9090 | Prometheus |
-| http://localhost:3000 | Grafana, dashboards "Walking skeleton" and "Ignav response times" (user `admin`) |
+| http://localhost:3000 | Grafana, dashboards "Search across providers", "Ignav response times" and "Walking skeleton" (user `admin`) |
 | http://localhost:8180 | Keycloak admin console (user `admin`) |
 | http://localhost:8025 | Mailpit |
 
@@ -166,7 +166,7 @@ each use of Redis is abandoned after 200 ms.
 From the repository root:
 
 ```bash
-bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, no typed airport text in traces, the comparison of three sites, the stored result, booking links, a Redis restart, one site stopped and every site stopped
+bash scripts/verify.sh          # starts the stack; checks time limits, health, airports, a search, its trace, no typed airport text in traces, the comparison of three sites, the stored result, a round trip, booking links, the queries of the dashboard "Search across providers", a Redis restart, one site stopped and every site stopped
 bash scripts/measure-search.sh  # cached search, airports, offer details, a known link, large results and 20 searches at once; prints p50 and p95 (local only)
 ```
 
@@ -185,3 +185,6 @@ that is not healthy is named by `docker compose ps`.
 
 A `frontend` that keeps restarting has refused `API_BASE_URL` or `OTLP_TRACES_URL`:
 `docker compose --profile apps logs frontend` names the setting.
+
+On Docker Desktop for Windows a running Grafana does not notice a new or changed dashboard file:
+`docker compose --profile observability restart grafana` loads it.

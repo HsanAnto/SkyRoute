@@ -12,6 +12,7 @@ import com.skyroute.search.domain.SearchRequest;
 import com.skyroute.search.domain.SearchRequestValidator;
 import com.skyroute.search.domain.SearchResult;
 import com.skyroute.search.domain.SearchStatus;
+import com.skyroute.search.domain.SearchSummary;
 import com.skyroute.search.domain.SearchTags;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -75,16 +76,19 @@ public class SearchFlights {
         OfferGrouping flights = OfferGrouping.of(show(answers, request));
         List<ProviderOutcome> outcomes =
                 answers.stream().map(answer -> report(answer, flights)).toList();
+        SearchSummary summary =
+                SearchSummary.of(request, sites.stream().map(AskSite::profile).toList(), outcomes);
         SearchStatus status = SearchStatus.of(
                         outcomes.stream().map(ProviderOutcome::status).toList())
-                .orElseThrow(NoProviderAvailableException::new);
+                .orElseThrow(() -> new NoProviderAvailableException(summary));
         List<Offer> bestFirst = BestScore.order(flights.cards(), weights);
         return new SearchResult(
                 searchIds.get(),
                 status,
                 outcomes,
                 bestFirst,
-                SearchTags.of(bestFirst).orElse(null));
+                SearchTags.of(bestFirst).orElse(null),
+                summary);
     }
 
     private List<SiteAnswer> askAll(SearchRequest request) {
@@ -123,7 +127,11 @@ public class SearchFlights {
         if (repeated != null) {
             leftOut.put(LeftOutReason.SAME_FLIGHT, repeated);
         }
-        metrics.outcome(new OutcomeReport(outcome, run.reason(), leftOut));
+        int notGrouped = (int) flights.notGrouped().stream()
+                .filter(offer -> offer.provider() == answer.provider())
+                .count();
+        metrics.outcome(
+                new OutcomeReport(outcome, run.reason(), answer.attempts(), run.received(), leftOut, notGrouped));
         return outcome;
     }
 }

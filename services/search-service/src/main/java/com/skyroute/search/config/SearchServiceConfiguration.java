@@ -18,6 +18,7 @@ import com.skyroute.search.application.RequestBookingLink;
 import com.skyroute.search.application.SearchFlights;
 import com.skyroute.search.application.Site;
 import com.skyroute.search.application.SuggestAirports;
+import com.skyroute.search.domain.Provider;
 import com.skyroute.search.domain.ProviderProfile;
 import com.skyroute.search.domain.QuotaPeriods;
 import com.skyroute.search.domain.SearchRequestValidator;
@@ -140,8 +141,8 @@ public class SearchServiceConfiguration {
     }
 
     @Bean
-    SearchTelemetry searchTelemetry(ObservationRegistry observations, MeterRegistry meters) {
-        return new SearchTelemetry(observations, meters);
+    SearchTelemetry searchTelemetry(ObservationRegistry observations, MeterRegistry meters, ActiveSites active) {
+        return new SearchTelemetry(observations, meters, active.profiles());
     }
 
     @Bean
@@ -167,7 +168,7 @@ public class SearchServiceConfiguration {
                         site.profile(),
                         properties.retry(),
                         site.port(),
-                        new SiteCircuit(site.profile().provider(), properties.circuit(), System::nanoTime),
+                        circuit(site.profile().provider(), properties, telemetry),
                         results,
                         quota,
                         rates,
@@ -186,6 +187,12 @@ public class SearchServiceConfiguration {
                 contextExecutor,
                 System::nanoTime,
                 SearchServiceConfiguration::newId);
+    }
+
+    private static SiteCircuit circuit(Provider provider, SearchProperties properties, SearchTelemetry telemetry) {
+        SiteCircuit circuit = new SiteCircuit(provider, properties.circuit(), System::nanoTime);
+        telemetry.watchCircuit(provider, circuit::state);
+        return circuit;
     }
 
     private static String newId() {

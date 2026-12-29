@@ -50,7 +50,9 @@ class AskSiteTest {
         assertThat(answer.stored()).isTrue();
         assertThat(site.events).containsExactly("read");
         assertThat(site.metrics.cacheReads).containsExactly(CacheRead.HIT);
-        assertThat(site.metrics.observed).containsExactly("fromCache=true OK");
+        assertThat(site.metrics.observed).containsExactly("part OK");
+        assertThat(answer.attempts()).isZero();
+        assertThat(answer.run().received()).isZero();
     }
 
     @Test
@@ -63,6 +65,7 @@ class AskSiteTest {
 
         assertThat(site.events).containsExactly("read", "pass");
         assertThat(site.metrics.cacheReads).containsExactly(CacheRead.MISS);
+        assertThat(site.metrics.observed).containsExactly("part CIRCUIT_OPEN");
     }
 
     @Test
@@ -136,7 +139,8 @@ class AskSiteTest {
                         "store 1");
         assertThat(site.provider.authorizations).containsExactly(new Reservation(Provider.IGNAV, QuotaPeriods.at(NOW)));
         assertThat(site.provider.limits).containsExactly(BUDGET);
-        assertThat(site.metrics.observed).containsExactly("fromCache=false OK");
+        assertThat(site.metrics.observed).containsExactly("call 1 OK", "part OK");
+        assertThat(answer.attempts()).isEqualTo(1);
     }
 
     @Test
@@ -198,7 +202,12 @@ class AskSiteTest {
         assertThat(count("circuit " + circuit)).isEqualTo(calls);
         assertThat(count("settle " + result)).isEqualTo(calls);
         assertThat(site.quota.settled).hasSameSizeAs(site.quota.reservations);
-        assertThat(site.metrics.observed).hasSize(calls).containsOnly("fromCache=false " + status);
+        assertThat(answer.attempts()).isEqualTo(calls);
+        assertThat(site.metrics.observed)
+                .isEqualTo(
+                        retried
+                                ? List.of("call 1 " + status, "call 2 " + status, "part " + status)
+                                : List.of("call 1 " + status, "part " + status));
     }
 
     @ParameterizedTest
@@ -242,6 +251,7 @@ class AskSiteTest {
         SiteAnswer answer = ask();
 
         assertThat(answer.run().offers()).hasSize(1);
+        assertThat(answer.run().received()).as("before the screening").isEqualTo(2);
         assertThat(answer.run().leftOut()).containsExactly(Map.entry(LeftOutReason.PRICE, 1));
         assertThat(site.events).contains("store 1");
     }
@@ -412,8 +422,10 @@ class AskSiteTest {
         site.reply(SERVER_ERROR);
         site.duringTheWait = () -> site.nanos.addAndGet(BUDGET.toNanos());
 
-        assertThat(ask().run().reason()).isEqualTo(OutcomeReason.SERVER_ERROR);
+        SiteAnswer answer = ask();
 
+        assertThat(answer.run().reason()).isEqualTo(OutcomeReason.SERVER_ERROR);
+        assertThat(answer.attempts()).isEqualTo(1);
         assertThat(count("call")).isEqualTo(1);
         assertThat(site.quota.settled).hasSameSizeAs(site.quota.reservations);
         assertThat(site.events).endsWith("circuit given back", "place closed");
@@ -496,8 +508,12 @@ class AskSiteTest {
         site.reply(SERVER_ERROR);
         site.duringTheWait = () -> site.failAt("call");
 
-        assertThat(ask().run().reason()).isEqualTo(OutcomeReason.UNEXPECTED);
+        SiteAnswer answer = ask();
 
+        assertThat(answer.run().reason()).isEqualTo(OutcomeReason.UNEXPECTED);
+        assertThat(answer.attempts())
+                .as("the calls are known also after an error")
+                .isEqualTo(2);
         assertThat(site.events).endsWith("call", "settle UNCERTAIN", "circuit given back", "place closed");
         assertThat(site.quota.settled).hasSize(2);
     }

@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -80,32 +81,33 @@ public class AskSite {
      * @param started when the search started, from the same clock as this part
      */
     CompletableFuture<SiteAnswer> start(SearchRequest request, long started, Executor executor) {
-        return CompletableFuture.supplyAsync(() -> ask(request, started), executor)
+        AtomicInteger calls = new AtomicInteger(); // known also when an error ends the part
+        return CompletableFuture.supplyAsync(
+                        () -> metrics.observeSite(profile.provider(), () -> ask(request, started, calls)), executor)
                 .exceptionally(failure -> {
                     metrics.unexpectedError(
                             profile.provider(), failure.getCause() == null ? failure : failure.getCause());
-                    return answer(
+                    return new SiteAnswer(
+                            profile.provider(),
                             ProviderRun.notCalled(ProviderStatus.ERROR, OutcomeReason.UNEXPECTED),
+                            calls.get(),
                             null,
                             false,
                             millisSince(started));
                 });
     }
 
-    private SiteAnswer ask(SearchRequest request, long started) {
+    private SiteAnswer ask(SearchRequest request, long started, AtomicInteger calls) {
         String fingerprint = profile.stored() ? new SearchKey(profile.provider(), request).fingerprint() : null;
         Optional<StoredResult> stored = readStored(fingerprint);
         if (stored.isPresent()) {
-            ProviderRun run = metrics.observe(profile.provider(), true, () -> ProviderRun.stored(stored.get()));
-            return answer(run, fingerprint, true, millisSince(started));
+            return new SiteAnswer(
+                    profile.provider(), ProviderRun.stored(stored.get()), 0, fingerprint, true, millisSince(started));
         }
-        Call last = askProvider(request);
+        Call last = askProvider(request, calls);
         long latencyMs = millisSince(started);
-        return answer(last.run(), fingerprint, settleAndStore(last, request, fingerprint), latencyMs);
-    }
-
-    private SiteAnswer answer(ProviderRun run, String fingerprint, boolean stored, long latencyMs) {
-        return new SiteAnswer(profile.provider(), run, fingerprint, stored, latencyMs);
+        boolean storedNow = settleAndStore(last, request, fingerprint);
+        return new SiteAnswer(profile.provider(), last.run(), calls.get(), fingerprint, storedNow, latencyMs);
     }
 
     private long millisSince(long started) {
@@ -135,7 +137,7 @@ public class AskSite {
         return new Call(ProviderRun.notCalled(status, reason), null);
     }
 
-    private Call askProvider(SearchRequest request) {
+    private Call askProvider(SearchRequest request, AtomicInteger calls) {
         Optional<Pass> given = circuit.take();
         if (given.isEmpty()) {
             return notCalled(ProviderStatus.CIRCUIT_OPEN, OutcomeReason.CIRCUIT_OPEN);
@@ -147,27 +149,27 @@ public class AskSite {
                 return notCalled(ProviderStatus.ERROR, OutcomeReason.TOO_MANY_CALLS);
             }
             try (CallPlace place = free.get()) {
-                return callOnceOrTwice(place, pass, request);
+                return callOnceOrTwice(place, pass, request, calls);
             }
         } finally {
             pass.giveBack(); // changes nothing when the call has ended it
         }
     }
 
-    private Call callOnceOrTwice(CallPlace place, Pass pass, SearchRequest request) {
+    private Call callOnceOrTwice(CallPlace place, Pass pass, SearchRequest request, AtomicInteger calls) {
         Permission permission = askPermission();
         if (permission.refusal() != null) {
             return new Call(permission.refusal(), null);
         }
         long firstCall = nanoTime.getAsLong();
         long end = firstCall + profile.timeBudget().toNanos();
-        Call first = call(place, pass, request, permission, end);
+        Call first = call(place, pass, request, permission, end, calls);
         boolean fast = nanoTime.getAsLong() - firstCall <= retry.window().toNanos();
         OutcomeReason reason = first.run().reason();
         if (reason == null || !reason.repeatedWhenFast() || !fast || pass.trial() || !circuit.closed()) {
             return first;
         }
-        return waitAfter(first) ? callAgain(place, request, end).orElse(first) : first;
+        return waitAfter(first) ? callAgain(place, request, end, calls).orElse(first) : first;
     }
 
     /**
@@ -189,7 +191,7 @@ public class AskSite {
     }
 
     /** The second and last call; nothing when the circuit, the allowance or the time does not allow it. */
-    private Optional<Call> callAgain(CallPlace place, SearchRequest request, long end) {
+    private Optional<Call> callAgain(CallPlace place, SearchRequest request, long end, AtomicInteger calls) {
         Optional<Pass> given = circuit.takeWhileClosed();
         if (given.isEmpty()) {
             return Optional.empty();
@@ -204,16 +206,17 @@ public class AskSite {
                 permission.settle(CallResult.NEVER_SENT).join();
                 return Optional.empty();
             }
-            return Optional.of(call(place, pass, request, permission, end));
+            return Optional.of(call(place, pass, request, permission, end, calls));
         } finally {
             pass.giveBack();
         }
     }
 
-    private Call call(CallPlace place, Pass pass, SearchRequest request, Permission permission, long end) {
+    private Call call(
+            CallPlace place, Pass pass, SearchRequest request, Permission permission, long end, AtomicInteger calls) {
         boolean ended = false;
         try {
-            ProviderRun run = metrics.observe(profile.provider(), false, () -> {
+            ProviderRun run = metrics.observeCall(profile.provider(), calls.incrementAndGet(), () -> {
                 Duration left = Duration.ofNanos(end - nanoTime.getAsLong());
                 ProviderAnswer answer = place.search(request, permission.authorization(), left);
                 return ProviderRun.called(
