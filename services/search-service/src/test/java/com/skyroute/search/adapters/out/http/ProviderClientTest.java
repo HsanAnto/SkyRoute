@@ -58,6 +58,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -385,8 +386,11 @@ class ProviderClientTest {
         assertThat(client.takePlace()).isEmpty();
     }
 
-    /** The rest of an answer that is too large is not waited for: this one would never end. */
-    @Test
+    /**
+     * The rest of an answer that is too large is not waited for: this one would never end. Repeated, because a socket that
+     * is closed only when the client next wakes up, up to 3 s later, is closed in time in most of the runs.
+     */
+    @RepeatedTest(20)
     void theConnectionIsClosedAsSoonAsTheAnswerIsTooLarge() throws Exception {
         try (OpenServer server = new OpenServer(executor, output -> {
             output.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"filler\":\""
