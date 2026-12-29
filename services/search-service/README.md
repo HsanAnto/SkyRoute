@@ -111,7 +111,7 @@ standard output. The service needs no secret.
 
 **Memory.** The image sets a heap of 384 MB, and Compose gives the container 832 MB. The rest is memory outside the heap:
 about 240 MB of the JVM, and what the C library keeps for its own pools. Their number grows with the processors, so the image
-also sets `MALLOC_ARENA_MAX=2`; without it the service filled a container of 704 MB in the load test. With it the most was 679 MB
+also sets `MALLOC_ARENA_MAX=2`; without it the service filled a container of 704 MB in the load test. With it the most was 704 of 832 MB
 (`tests/load/README.md`).
 
 The airport list is `src/main/resources/airports.tsv`. Its source, license and how to rebuild it are in

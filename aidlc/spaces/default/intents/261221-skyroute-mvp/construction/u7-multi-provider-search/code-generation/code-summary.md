@@ -29,7 +29,7 @@ Plan: `code-generation-plan.md` (approved; all 22 steps done). Test instructions
 
 - **Circuit**: one Resilience4j `CircuitBreaker` for each site behind the port `CircuitPort`. A pass ends once, as good, failed or given back.
 - **Retry in the application layer** (`AskSite`), because each attempt reserves and settles its own call.
-- **One client for every site** (`ProviderClient`), which reads an answer one offer at a time and stops at 2 MB.
+- **One client for every site** (`ProviderClient`), which reads an answer one offer at a time and stops at 2 MB. CI found that a connection could stay half open for up to 3 s. The first fix, a client for each call, filled the heap in the complete load test, so `RenewableHttpClient` now replaces the shared client only after a call that ended early (`docs/learning/phase-2-three-sites-at-once.md`).
 - **Grouping by the flight number the ticket is sold under**. An offer with an unusual form is shown but never grouped.
 - **The guard of the HTTP client is as long as the longest limit of any call of the site**, so a link lookup at SerpApi keeps its 6.3 s although a search there has 4 s. `SiteLimitsIntegrationTest` failed with a `503` before this was fixed.
 - **Metrics of active sites start at 0**, because Prometheus does not see the increase of a series that appears with its first value.
@@ -38,7 +38,7 @@ Plan: `code-generation-plan.md` (approved; all 22 steps done). Test instructions
 
 ## Measured values
 
-Complete load test, 20:22 UTC. No search failed.
+Complete load test of 2026-12-28, 20:22 UTC. No search failed. The last run, after the limits and the HTTP client changed, is under "Known limits".
 
 | Requirement | Measured | Target |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Each safety and memory check of the load script was taken out once in a copy, 43
 
 ## Known limits
 
-- **Memory limits were raised after the last complete load test**, as the owner decided, to leave at least 15% free: `search-service` 832 MB (it needed 679), Ignav's stand-in 512, the other two 448, Grafana 384. The three stand-ins have a fixed heap of 288 MB. With them, `verify.sh`, `measure-search.sh` and `test-load-test.sh` passed, and the 20 answers of 5 MB took Ignav's stand-in to 394 MB without swap. The complete load test has not run with these limits. Look at the values again after U5 and U6.
+- **Memory limits were raised after the last complete load test**, as the owner decided, to leave at least 15% free: `search-service` 832 MB (it needed 679), Ignav's stand-in 512, the other two 448, Grafana 384. The three stand-ins have a fixed heap of 288 MB. With them, `verify.sh`, `measure-search.sh` and `test-load-test.sh` passed, and the 20 answers of 5 MB took Ignav's stand-in to 394 MB without swap. The complete load test passed with these limits on 2026-12-29 (UTC): `search-service` needed at most 704 of 832 MB and `provider-ignav` 415 of 512, without swap or a restart; the times are in `tests/load/README.md`. Look at the values again after U5 and U6.
 - `scripts/test-load-test.sh` takes 4 to 5 minutes on Windows. Its time on GitHub is unknown and counts in the job's 20 minutes.
 - On this computer (cgroup version 1) earlier swap is seen only when memory and swap together passed the limit by more than 16 MB.
 - 70 rounds without a failure do not prove that a rare failure is impossible.

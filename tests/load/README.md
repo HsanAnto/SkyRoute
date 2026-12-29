@@ -104,7 +104,7 @@ In `tests/load/results/<time>-<complete or short>/`, which Git ignores. On GitHu
 
 k6 ends with 99 when a target is missed or an answer is wrong, and with 107 when a search that the step needs before it starts is not good.
 
-### Complete run of 2026-12-28
+### Complete run of 2026-12-29 (UTC)
 
 All sites simulated, Docker Desktop on Windows 11 with 20 processors, code of phase 2 before U5 and U6. Every step passed, and no search failed.
 
@@ -112,27 +112,32 @@ All sites simulated, Docker Desktop on Windows 11 with 20 processors, code of ph
 
 | Step | Searches, all good | Median | p95 | Longest | Own work, p95 | Target |
 | --- | --- | --- | --- | --- | --- | --- |
-| New, one way | 200 | 3,628 ms | 3,686 ms | 3,719 ms | 25 ms | p95 under 5,000 ms; own work under 200 ms |
-| New, round trip | 200 | 7,634 ms | 7,658 ms | 7,668 ms | 25 ms | p95 under 10,000 ms; own work under 200 ms |
-| Stored | 500 | 116 ms | 127 ms | 133 ms | 15 ms | p95 under 300 ms |
-| Live details of a SkyRoute Air offer | 100 | 110 ms | 117 ms | 148 ms | - | p95 under 300 ms |
-| New, one way, SkyRoute Air failing | 200 | 3,633 ms | 3,652 ms | 3,662 ms | 24 ms | p95 under 5,000 ms; own work under 200 ms |
-| New, round trip, SkyRoute Air failing | 200 | 7,627 ms | 7,646 ms | 7,650 ms | 19 ms | p95 under 10,000 ms; own work under 200 ms |
-| 20 at once, 70 times | 1,400 | 3,649 ms | 3,662 ms | 3,706 ms | 30 ms | Ignav at most 4,600 ms |
-| Largest stored answer | 20 | 122 ms | 129 ms | 178 ms | 10 ms | None; under 1,000 ms |
-| Largest load on memory | 20 | 2,209 ms | 2,242 ms | 2,242 ms | - | The memory rules |
+| New, one way | 200 | 3,633 ms | 3,691 ms | 3,713 ms | 42 ms | p95 under 5,000 ms; own work under 200 ms |
+| New, round trip | 200 | 7,631 ms | 7,683 ms | 7,745 ms | 22 ms | p95 under 10,000 ms; own work under 200 ms |
+| Stored | 500 | 115 ms | 128 ms | 140 ms | 16 ms | p95 under 300 ms |
+| Live details of a SkyRoute Air offer | 100 | 110 ms | 116 ms | 149 ms | - | p95 under 300 ms |
+| New, one way, SkyRoute Air failing | 200 | 3,632 ms | 3,646 ms | 3,916 ms | 20 ms | p95 under 5,000 ms; own work under 200 ms |
+| New, round trip, SkyRoute Air failing | 200 | 7,637 ms | 7,664 ms | 7,680 ms | 24 ms | p95 under 10,000 ms; own work under 200 ms |
+| 20 at once, 70 times | 1,400 | 3,645 ms | 3,665 ms | 3,723 ms | 29 ms | Ignav at most 4,600 ms |
+| Largest stored answer | 20 | 119 ms | 124 ms | 127 ms | 11 ms | None; under 1,000 ms |
+| Largest load on memory | 20 | 1,982 ms | 1,995 ms | 1,996 ms | - | The memory rules |
 
 - 100 ms of a stored search and of live details are the fixed wait of SkyRoute Air's stand-in, which is always asked live.
-- The slowest of the 70 rounds took 3,708 ms. No failure in 70 rounds does not prove that a rare one is impossible: a failure that comes once in 23 rounds would show up with a probability of 95%.
+- The slowest of the 70 rounds took 3,727 ms. No failure in 70 rounds does not prove that a rare one is impossible: a failure that comes once in 23 rounds would show up with a probability of 95%.
 - Largest answer of Ignav, 200 offers: 1,497,146 bytes from its stand-in to the adapter and 939,048 bytes from the adapter to `search-service`. SerpApi's was 1,870,450 bytes and SkyRoute Air's 1,870,055, of the 2 MB that `search-service` reads at most.
 
 | Container | Limit | Highest memory | Heap used | On disk (swap) | Times at its limit |
 | --- | --- | --- | --- | --- | --- |
-| `search-service` | 704 MB | 673 MB | 274 MB | none | 0 |
-| `api-gateway` | 512 MB | 302 MB | 53 MB | none | 0 |
-| `provider-ignav` | 512 MB | 338 MB | 71 MB | none | 0 |
+| `search-service` | 832 MB | 704 MB | 252 MB | none | 0 |
+| `api-gateway` | 512 MB | 344 MB | 44 MB | none | 0 |
+| `provider-ignav` | 512 MB | 415 MB | 76 MB | none | 0 |
 
-The complete run before this one, on the same day, met every time target too, but `search-service` filled its 704 MB. The cause was memory that the C library keeps outside the heap. `MALLOC_ARENA_MAX=2` in its image makes that part smaller. After these runs the limits were raised, because 31 MB were not much: `search-service` to 832 MB, Ignav's stand-in to 512 MB, the other two to 448 MB and Grafana to 384 MB. Look at these values again after U5 and U6.
+Every earlier complete run met the time targets too, but two of them found a memory problem:
+
+- `search-service` filled its earlier limit of 704 MB. The cause was memory that the C library keeps outside the heap. `MALLOC_ARENA_MAX=2` in its image makes that part smaller. The next run passed with 31 MB free, which was not much, so the limits were raised: `search-service` to 832 MB, Ignav's stand-in to 512 MB, the other two to 448 MB and Grafana to 384 MB.
+- With an HTTP client for each call to a site, `search-service` ran out of its 384 MB of heap in the last step and `provider-ignav` filled its 512 MB. Now one client is shared again and replaced only after a call that ended early (`docs/learning/phase-2-three-sites-at-once.md`).
+
+Look at these values again after U5 and U6.
 
 ## Files
 

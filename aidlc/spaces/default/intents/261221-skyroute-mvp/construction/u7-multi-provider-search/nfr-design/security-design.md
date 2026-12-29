@@ -32,7 +32,7 @@ Search and offers stay public, so there is no login to design. The design protec
 
 One reader for the three sites:
 
-1. It counts the bytes while they arrive and stops at 2 MB by closing the connection.
+1. It counts the bytes while they arrive and stops at 2 MB by closing the connection. The shared HTTP client is then replaced, which closes that connection at once and lets the other calls finish.
 2. It reads one offer at a time; an offer that cannot be read as an object is left out.
 3. The name of the site in the answer must be the one that was asked. Otherwise the whole answer is refused.
 4. Every offer passes the screening of U2: ID, currency, price, slices, segments and `https` link. The link of another site on a card is an ordinary offer's link, so it has passed the same check.

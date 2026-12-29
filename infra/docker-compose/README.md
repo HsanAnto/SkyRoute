@@ -156,7 +156,7 @@ The limits of `search-service`, Grafana and the stand-ins leave at least 15% fre
 to need. Grafana and the stand-in of Ignav swapped with their earlier limits of 256 and 384 MB. A new Grafana container still
 reaches its limit while it starts, because it fills the rest with copies of files, which the system takes back when needed;
 its own programs use about 246 MB. The heap of the stand-ins is fixed, because a share of the container would grow with
-its limit. `search-service` needed at most 679 MB in the load test. Its image sets `MALLOC_ARENA_MAX=2`, which
+its limit. `search-service` needed at most 704 MB in the load test. Its image sets `MALLOC_ARENA_MAX=2`, which
 keeps the memory of the C library small; keep it when you change the image.
 
 ## Timeouts (total time, connect included)
