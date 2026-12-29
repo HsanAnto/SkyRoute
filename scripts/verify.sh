@@ -16,6 +16,8 @@
 # It stops before anything else when real Ignav calls are on, or when it cannot tell (scripts/require-stand-in.sh), and
 # when a file copied on purpose between services differs from its original (scripts/check-copied-files.sh).
 #
+# The steps that need Redis start again when Redis was too slow for the service meanwhile (scripts/redis-keeps-up.sh).
+#
 # In Redis it deletes only the stored results and links (keys that start with search:) and its own hash quota:VERIFY. The quota
 # counters of the providers are not touched.
 #
@@ -29,6 +31,8 @@ cd "$(dirname "$0")/.."
 
 # shellcheck source=scripts/require-stand-in.sh
 . scripts/require-stand-in.sh
+# shellcheck source=scripts/redis-keeps-up.sh
+. scripts/redis-keeps-up.sh
 printf '== Real Ignav calls\n'
 require_stand_in || exit 1
 printf '\n== Files copied between services\n'
@@ -50,7 +54,8 @@ METRICS_MAX_S=45
 
 FAILURES=0
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+# When the script stops in the middle of checks that with_redis runs, what they printed is still in this file.
+trap '[ ! -f "$WORK_DIR/checks" ] || cat "$WORK_DIR/checks"; rm -rf "$WORK_DIR"' EXIT
 
 core() { docker compose -f "$COMPOSE_FILE" "$@"; }
 stack() { docker compose -f "$COMPOSE_FILE" --profile apps --profile observability "$@"; }
@@ -109,11 +114,27 @@ wait_healthy() {
 
 redis_cli() { core exec -T redis redis-cli "$@" | tr -d '\r'; }
 
-# Deletes the stored results, links and claims; an earlier run leaves them in the volume, and they would hide the adapter.
-clear_stored_results() {
-  redis_cli --scan --pattern 'search:*' | while read -r key; do
+# The keys of the stored results, links and claims.
+stored_keys() { redis_cli --scan --pattern 'search:*' </dev/null; }
+
+# Deletes the keys it reads, and never a key that is not a stored result, link or claim.
+forget_keys() {
+  while read -r key; do
     case "$key" in search:*) redis_cli DEL "$key" </dev/null >/dev/null ;; esac
   done
+}
+
+# An earlier run leaves its results in the volume, and they would hide the adapter.
+clear_stored_results() { stored_keys | forget_keys; }
+
+# How many uses of Redis failed or took over 200 ms since search-service started, from its metrics, which are read inside
+# its container because no port is published. Prints nothing when they cannot be read.
+redis_failures() {
+  stack exec -T search-service bash -c \
+    'exec 3<>/dev/tcp/127.0.0.1/9081 && printf "GET /actuator/prometheus HTTP/1.0\r\n\r\n" >&3 && cat <&3' </dev/null \
+    2>/dev/null | tr -d '\r' | awk '
+      /^skyroute_redis_failures_total\{/ { sum += $NF; found = 1 }
+      END { if (found) printf "%d\n", sum }' || true
 }
 
 # GETs a path of the public API, with the given correlation ID when there is one. Sets STATUS and BODY.
@@ -342,29 +363,32 @@ fi
 
 # ------------------------------------------------------------------------------------------------ happy path
 step "Happy path: search through the gateway"
-happy_id="$(new_correlation_id)"
-search "$happy_id"
-offers="$(printf '%s' "$BODY" | { grep -o '"offerId":"' || true; } | wc -l | tr -d ' ')"
-if [ "$STATUS" = "200" ] && [ "$offers" = "2" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
-  && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
-  pass "200 COMPLETE with two offers and the three sites OK, none from the store (correlation ID $happy_id)"
-else
-  fail "expected 200 COMPLETE with two offers and three sites OK, got status $STATUS and $offers offers: $BODY"
-fi
-if [ "$ECHOED_ID" = "$happy_id" ]; then
-  pass "gateway echoed the correlation ID"
-else
-  fail "gateway echoed '$ECHOED_ID' instead of '$happy_id'"
-fi
-check_summary_is_hidden
+happy_checks() {
+  happy_id="$(new_correlation_id)"
+  search "$happy_id"
+  offers="$(printf '%s' "$BODY" | { grep -o '"offerId":"' || true; } | wc -l | tr -d ' ')"
+  if [ "$STATUS" = "200" ] && [ "$offers" = "2" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
+    && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
+    pass "200 COMPLETE with two offers and the three sites OK, none from the store (correlation ID $happy_id)"
+  else
+    fail "expected 200 COMPLETE with two offers and three sites OK, got status $STATUS and $offers offers: $BODY"
+  fi
+  if [ "$ECHOED_ID" = "$happy_id" ]; then
+    pass "gateway echoed the correlation ID"
+  else
+    fail "gateway echoed '$ECHOED_ID' instead of '$happy_id'"
+  fi
+  check_summary_is_hidden
 
-on_request="$(printf '%s' "$BODY" | { grep -o '"bookingLinkOnRequest":true' || true; } | wc -l | tr -d ' ')"
-# The tokens of the stand-in start with "stand-in-".
-if [ "$on_request" = "2" ] && ! printf '%s' "$BODY" | grep -q -i 'bookingToken\|stand-in-'; then
-  pass "both offers have a booking link on request, and no token"
-else
-  fail "expected two offers with bookingLinkOnRequest and without a token, got $on_request: $BODY"
-fi
+  on_request="$(printf '%s' "$BODY" | { grep -o '"bookingLinkOnRequest":true' || true; } | wc -l | tr -d ' ')"
+  # The tokens of the stand-in start with "stand-in-".
+  if [ "$on_request" = "2" ] && ! printf '%s' "$BODY" | grep -q -i 'bookingToken\|stand-in-'; then
+    pass "both offers have a booking link on request, and no token"
+  else
+    fail "expected two offers with bookingLinkOnRequest and without a token, got $on_request: $BODY"
+  fi
+}
+with_redis happy_checks
 
 step "Only simulated calls"
 simulated="$(adapter_calls 'real="false"')"
@@ -431,35 +455,38 @@ fi
 
 # ------------------------------------------------------------------------------------------------ three sites
 step "Comparison of the three sites: Bogota to Barcelona"
-compare_id="$(new_correlation_id)"
-search "$compare_id" 30 BCN
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
-  && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false \
-  && [ "$(count_in_body '"itineraryKey":')" = "4" ] && [ "$(count_in_body '"alsoAvailableAt":\[')" = "1" ]; then
-  pass "200 COMPLETE: five offers of three sites on four cards, one card with another site"
-else
-  fail "expected 200 COMPLETE with four cards of three sites, one with another site, got status $STATUS: $BODY"
-fi
-if printf '%s' "$BODY" | grep -q '"tags":{"best":"[^"]*","cheapest":"[^"]*","fastest":"[^"]*"}'; then
-  pass "the best, the cheapest and the fastest offer are tagged"
-else
-  fail "expected the three tags, got: $BODY"
-fi
-air_offer_id="$(printf '%s' "$BODY" | sed -n -E 's/.*"offerId":"([^"]*)","provider":"SKYROUTE_AIR".*/\1/p')"
+compare_checks() {
+  compare_id="$(new_correlation_id)"
+  search "$compare_id" 30 BCN
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' \
+    && site_is IGNAV OK false && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false \
+    && [ "$(count_in_body '"itineraryKey":')" = "4" ] && [ "$(count_in_body '"alsoAvailableAt":\[')" = "1" ]; then
+    pass "200 COMPLETE: five offers of three sites on four cards, one card with another site"
+  else
+    fail "expected 200 COMPLETE with four cards of three sites, one with another site, got status $STATUS: $BODY"
+  fi
+  if printf '%s' "$BODY" | grep -q '"tags":{"best":"[^"]*","cheapest":"[^"]*","fastest":"[^"]*"}'; then
+    pass "the best, the cheapest and the fastest offer are tagged"
+  else
+    fail "expected the three tags, got: $BODY"
+  fi
+  air_offer_id="$(printf '%s' "$BODY" | sed -n -E 's/.*"offerId":"([^"]*)","provider":"SKYROUTE_AIR".*/\1/p')"
 
-search "$(new_correlation_id)" 30 BCN
-if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true && site_is SKYROUTE_AIR OK false; then
-  pass "again: Ignav and SerpApi from the store, SkyRoute Air asked again"
-else
-  fail "expected Ignav and SerpApi from the store and SkyRoute Air not, got status $STATUS: $BODY"
-fi
+  search "$(new_correlation_id)" 30 BCN
+  if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true && site_is SKYROUTE_AIR OK false; then
+    pass "again: Ignav and SerpApi from the store, SkyRoute Air asked again"
+  else
+    fail "expected Ignav and SerpApi from the store and SkyRoute Air not, got status $STATUS: $BODY"
+  fi
 
-get "/api/v1/offers/${air_offer_id}?currency=USD&adults=1"
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"provider":"SKYROUTE_AIR"'; then
-  pass "200 with the live details of the SkyRoute Air offer"
-else
-  fail "expected 200 with the details of the SkyRoute Air offer, got status $STATUS: $BODY"
-fi
+  get "/api/v1/offers/${air_offer_id}?currency=USD&adults=1"
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"provider":"SKYROUTE_AIR"'; then
+    pass "200 with the live details of the SkyRoute Air offer"
+  else
+    fail "expected 200 with the details of the SkyRoute Air offer, got status $STATUS: $BODY"
+  fi
+}
+with_redis compare_checks
 
 compare_started=$SECONDS
 compare_complete=0
@@ -485,60 +512,69 @@ fi
 
 # ------------------------------------------------------------------------------------------------ stored results
 step "The same search from the store, and its offer details"
-search "$(new_correlation_id)"
-if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
-  pass "200 from the store"
-else
-  fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
-fi
-offer_ids="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | cut -d'"' -f4 || true)"
-offer_id="$(printf '%s\n' "$offer_ids" | sed -n 1p)"
-second_offer_id="$(printf '%s\n' "$offer_ids" | sed -n 2p)"
-get "/api/v1/offers/${offer_id}?currency=EUR&adults=1"
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"approximatePrice":true'; then
-  pass "200 with the offer details in EUR"
-else
-  fail "expected 200 with the offer details, got status $STATUS: $BODY"
-fi
+stored_checks() {
+  search "$(new_correlation_id)"
+  if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
+    pass "200 from the store"
+  else
+    fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
+  fi
+  offer_ids="$(printf '%s' "$BODY" | grep -o '"offerId":"[^"]*"' | cut -d'"' -f4 || true)"
+  offer_id="$(printf '%s\n' "$offer_ids" | sed -n 1p)"
+  second_offer_id="$(printf '%s\n' "$offer_ids" | sed -n 2p)"
+  get "/api/v1/offers/${offer_id}?currency=EUR&adults=1"
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"approximatePrice":true'; then
+    pass "200 with the offer details in EUR"
+  else
+    fail "expected 200 with the offer details, got status $STATUS: $BODY"
+  fi
+}
+with_redis stored_checks
 
 # ------------------------------------------------------------------------------------------------ round trip
 step "Round trip, asked and then from the store"
-search "$(new_correlation_id)" 30 MAD 37
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' && site_is IGNAV OK false; then
-  pass "200 COMPLETE with Ignav asked"
-else
-  fail "expected 200 COMPLETE with Ignav asked, got status $STATUS: $BODY"
-fi
-search "$(new_correlation_id)" 30 MAD 37
-if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
-  pass "200 from the store"
-else
-  fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
-fi
+round_trip_checks() {
+  search "$(new_correlation_id)" 30 MAD 37
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"COMPLETE"' && site_is IGNAV OK false; then
+    pass "200 COMPLETE with Ignav asked"
+  else
+    fail "expected 200 COMPLETE with Ignav asked, got status $STATUS: $BODY"
+  fi
+  search "$(new_correlation_id)" 30 MAD 37
+  if [ "$STATUS" = "200" ] && site_is IGNAV OK true && site_is SERPAPI OK true; then
+    pass "200 from the store"
+  else
+    fail "expected 200 with Ignav and SerpApi from the store, got status $STATUS: $BODY"
+  fi
+}
+with_redis round_trip_checks
 
 # ------------------------------------------------------------------------------------------------ booking links
 step "Booking links on request"
-calls_before="$(adapter_calls 'operation="booking_link"')"
-press "$offer_id"
-first_link="$BODY"
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"available":true,"bookingLink":"https://'; then
-  pass "200 with an https link"
-else
-  fail "expected 200 with an https link, got status $STATUS: $BODY"
-fi
-press "$offer_id"
-calls_after="$(adapter_calls 'operation="booking_link"')"
-if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ] && [ $((calls_after - calls_before)) = "1" ]; then
-  pass "the second press gives the same link, and both made one call"
-else
-  fail "expected the same link and one call, got status $STATUS and $((calls_after - calls_before)) call(s): $BODY"
-fi
-press "$second_offer_id"
-if [ "$STATUS" = "200" ] && [ "$BODY" = '{"available":false}' ]; then
-  pass "200 without a link for the offer that has no suitable one"
-else
-  fail "expected 200 with available false, got status $STATUS: $BODY"
-fi
+booking_link_checks() {
+  calls_before="$(adapter_calls 'operation="booking_link"')"
+  press "$offer_id"
+  first_link="$BODY"
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"available":true,"bookingLink":"https://'; then
+    pass "200 with an https link"
+  else
+    fail "expected 200 with an https link, got status $STATUS: $BODY"
+  fi
+  press "$offer_id"
+  calls_after="$(adapter_calls 'operation="booking_link"')"
+  if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ] && [ $((calls_after - calls_before)) = "1" ]; then
+    pass "the second press gives the same link, and both made one call"
+  else
+    fail "expected the same link and one call, got status $STATUS and $((calls_after - calls_before)) call(s): $BODY"
+  fi
+  press "$second_offer_id"
+  if [ "$STATUS" = "200" ] && [ "$BODY" = '{"available":false}' ]; then
+    pass "200 without a link for the offer that has no suitable one"
+  else
+    fail "expected 200 with available false, got status $STATUS: $BODY"
+  fi
+}
+with_redis booking_link_checks
 
 # ------------------------------------------------------------------------------------------------ dashboard
 step "Every query of the dashboard Search across providers (at most ${METRICS_MAX_S} s for two readings of Prometheus)"
@@ -611,13 +647,16 @@ fi
 # ------------------------------------------------------------------------------------------------ failure path
 step "One site stopped: a search that is not stored has the offers of the others"
 stack stop provider-ignav >/dev/null
-search "$(new_correlation_id)" 32 BCN
-if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"PARTIAL"' && site_is IGNAV ERROR false \
-  && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
-  pass "200 PARTIAL with Ignav ERROR and the other two OK"
-else
-  fail "expected 200 PARTIAL with only Ignav ERROR, got status $STATUS: $BODY"
-fi
+one_site_stopped_checks() {
+  search "$(new_correlation_id)" 32 BCN
+  if [ "$STATUS" = "200" ] && printf '%s' "$BODY" | grep -q '"status":"PARTIAL"' && site_is IGNAV ERROR false \
+    && site_is SERPAPI OK false && site_is SKYROUTE_AIR OK false; then
+    pass "200 PARTIAL with Ignav ERROR and the other two OK"
+  else
+    fail "expected 200 PARTIAL with only Ignav ERROR, got status $STATUS: $BODY"
+  fi
+}
+with_redis one_site_stopped_checks
 
 step "Every site stopped (the 503 is the expected answer)"
 stack stop serpapi-wiremock skyroute-air-wiremock >/dev/null
@@ -634,12 +673,15 @@ else
   fail "failure answer echoed '$ECHOED_ID' instead of '$failure_id'"
 fi
 check_summary_is_hidden
-press "$offer_id"
-if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ]; then
-  pass "a link that is known still answers 200"
-else
-  fail "expected the known link with every site stopped, got status $STATUS: $BODY"
-fi
+known_link_checks() {
+  press "$offer_id"
+  if [ "$STATUS" = "200" ] && [ "$BODY" = "$first_link" ]; then
+    pass "a link that is known still answers 200"
+  else
+    fail "expected the known link with every site stopped, got status $STATUS: $BODY"
+  fi
+}
+with_redis known_link_checks
 stack start provider-ignav serpapi-wiremock skyroute-air-wiremock >/dev/null
 # The failed calls of this step stay in the circuits of the service; a restart forgets them, so that the next search
 # or the next run of this script does not find a circuit open.
@@ -651,6 +693,9 @@ step "Container memory use"
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}'
 
 printf '\n'
+if [ "$STARTED_AGAIN" -gt 0 ]; then
+  printf 'verify.sh: checks started again %d time(s) because Redis was too slow for the service\n' "$STARTED_AGAIN"
+fi
 if [ "$FAILURES" -gt 0 ]; then
   printf 'verify.sh: %d check(s) failed\n' "$FAILURES" >&2
   exit 1
