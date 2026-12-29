@@ -429,7 +429,7 @@ class IgnavClientTest {
         }
     }
 
-    /** A client may repeat a request on a connection that it used before; each call has a new one, so none is repeated. */
+    /** The second request uses the connection of the first one, which is where a client may repeat a request. */
     @ParameterizedTest
     @EnumSource(
             value = Fault.class,

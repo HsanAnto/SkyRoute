@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.net.ssl.SSLHandshakeException;
@@ -37,11 +38,6 @@ import org.springframework.web.client.RestClient;
  * uses the allowance (BR1.4). The paths and the name of the key header are fixed here, so no setting can send the key
  * to another place. The whole call, reading included, runs on its own virtual thread and is cancelled when its time is
  * over (NFR1.1, NFR1.4). This class is one of the two places where phase 2 can add the retry and the circuit breaker.
- *
- * <p>Each call has a connection of its own, which is closed when the call ends, however it ends. With one client for all
- * calls that cannot be done at once: closing an answer early only shuts down the sending side, and the socket stays open
- * until the thread of the client wakes up, up to 3 s later. Only {@link HttpClient#shutdownNow()} wakes it, and it ends
- * every call of its client.
  */
 public class IgnavClient implements IgnavPort {
 
@@ -54,13 +50,8 @@ public class IgnavClient implements IgnavPort {
 
     private static final Logger log = LoggerFactory.getLogger(IgnavClient.class);
 
-    /** Builds the requests; each call gives it a connection of its own. */
+    private final RenewableHttpClient httpClient;
     private final RestClient restClient;
-
-    private final Duration connectTimeout;
-    /** A second guard; the time limiters are the ones that count. */
-    private final Duration readTimeout;
-
     private final boolean realCall;
     private final boolean includeAgencies;
     private final TimeLimiter searchLimit;
@@ -81,11 +72,17 @@ public class IgnavClient implements IgnavPort {
             Duration linkTimeout,
             Duration connectTimeout,
             ExecutorService executor) {
-        this.connectTimeout = connectTimeout;
-        this.readTimeout = searchTimeout.compareTo(linkTimeout) > 0 ? searchTimeout : linkTimeout;
+        this.httpClient = new RenewableHttpClient(() -> HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .version(HttpClient.Version.HTTP_1_1)
+                .build());
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        // A second guard; the time limiters are the ones that count.
+        requestFactory.setReadTimeout(searchTimeout.compareTo(linkTimeout) > 0 ? searchTimeout : linkTimeout);
         // Not the application's builder: that one adds trace headers, and Ignav gets none of ours (NFR11.2).
         RestClient.Builder builder =
-                RestClient.builder().baseUrl(target.address().toString());
+                RestClient.builder().baseUrl(target.address().toString()).requestFactory(requestFactory);
         if (target.apiKey() != null) {
             builder.defaultHeader(KEY_HEADER, target.apiKey().value());
         }
@@ -124,20 +121,6 @@ public class IgnavClient implements IgnavPort {
                 IgnavAnswers::linkOptions);
     }
 
-    private HttpClient newConnection() {
-        return HttpClient.newBuilder()
-                .connectTimeout(connectTimeout)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
-    }
-
-    private RestClient over(HttpClient connection) {
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(connection);
-        requestFactory.setReadTimeout(readTimeout);
-        return restClient.mutate().requestFactory(requestFactory).build();
-    }
-
     private interface BodyReader<T> {
         T read(InputStream body) throws IOException;
     }
@@ -145,42 +128,48 @@ public class IgnavClient implements IgnavPort {
     @SuppressWarnings("java:S2221") // every failure must become an answer, so that a call that was sent is reported
     private <T> IgnavAnswer<T> call(TimeLimiter limit, String path, Object request, BodyReader<T> reader) {
         AtomicInteger status = new AtomicInteger(); // 0 until a status arrives
-        HttpClient connection = newConnection();
         try {
-            return limit.executeFutureSupplier(
-                    () -> executor.submit(() -> exchange(over(connection), path, request, reader, status)));
+            return limit.executeFutureSupplier(() -> executor.submit(() -> exchange(path, request, reader, status)));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return broken(e, status.get());
         } catch (Exception e) {
             return broken(e, status.get());
+        }
+    }
+
+    private <T> IgnavAnswer<T> exchange(String path, Object request, BodyReader<T> reader, AtomicInteger status) {
+        AtomicBoolean finished = new AtomicBoolean();
+        try {
+            return restClient
+                    .post()
+                    .uri(path)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .exchange((sent, response) -> {
+                        status.set(response.getStatusCode().value());
+                        // Closed here, because RestClient would first read the rest of a too large answer.
+                        try (AnswerStream body = new AnswerStream(response.getBody())) {
+                            IgnavAnswer<T> answer = read(response, body, reader);
+                            finished.set(body.finished());
+                            return answer;
+                        }
+                    });
         } finally {
-            connection.shutdownNow();
-        }
-    }
-
-    private <T> IgnavAnswer<T> exchange(
-            RestClient client, String path, Object request, BodyReader<T> reader, AtomicInteger status) {
-        return client.post()
-                .uri(path)
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .body(request)
-                .exchange((sent, response) -> {
-                    status.set(response.getStatusCode().value());
-                    return read(response, reader);
-                });
-    }
-
-    private <T> IgnavAnswer<T> read(ClientHttpResponse response, BodyReader<T> reader) throws IOException {
-        // Closed here, because RestClient would first read the rest of a too large answer.
-        try (InputStream body = response.getBody()) {
-            if (response.getStatusCode().is2xxSuccessful()) {
-                return IgnavAnswer.content(realCall, reader.read(new LimitedInputStream(body, MAX_ANSWER_BYTES)));
+            if (!finished.get()) {
+                httpClient.closeUnfinished();
             }
-            return IgnavAnswer.error(
-                    realCall, response.getStatusCode().value(), IgnavAnswers.code(body.readNBytes(MAX_ERROR_BYTES)));
         }
+    }
+
+    private <T> IgnavAnswer<T> read(ClientHttpResponse response, InputStream body, BodyReader<T> reader)
+            throws IOException {
+        if (response.getStatusCode().is2xxSuccessful()) {
+            return IgnavAnswer.content(realCall, reader.read(new LimitedInputStream(body, MAX_ANSWER_BYTES)));
+        }
+        return IgnavAnswer.error(
+                realCall, response.getStatusCode().value(), IgnavAnswers.code(body.readNBytes(MAX_ERROR_BYTES)));
     }
 
     /**
