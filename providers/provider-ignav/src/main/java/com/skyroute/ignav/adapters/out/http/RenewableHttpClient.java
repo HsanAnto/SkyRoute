@@ -1,5 +1,5 @@
 // Same class as services/search-service/src/main/java/com/skyroute/search/adapters/out/http/RenewableHttpClient.java
-// on purpose: services share no code (ADR 0004). Change both files together: scripts/check-client-copies.sh fails when
+// on purpose: services share no code (ADR 0004). Change both files together: scripts/check-copied-files.sh fails when
 // they differ in more than the path above and the package.
 package com.skyroute.ignav.adapters.out.http;
 

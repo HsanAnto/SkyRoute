@@ -1,3 +1,6 @@
+// Same class as providers/provider-ignav/src/main/java/com/skyroute/ignav/adapters/out/http/AnswerStream.java
+// on purpose: services share no code (ADR 0004). Change both files together: scripts/check-copied-files.sh fails when
+// they differ in more than the path above and the package.
 package com.skyroute.search.adapters.out.http;
 
 import java.io.FilterInputStream;

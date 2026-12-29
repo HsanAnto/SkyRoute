@@ -79,11 +79,6 @@ jobs:
           du -sh "$RUNNER_TEMP/maven-downloads"
       - name: scripts/test-retry-download.sh (the retry used for downloads)
         run: bash scripts/test-retry-download.sh
-      # verify.sh runs the check too; here it fails before the images are built.
-      - name: scripts/check-client-copies.sh (the two copies of the HTTP client are the same) and its test
-        run: |
-          bash scripts/check-client-copies.sh
-          bash scripts/test-check-client-copies.sh
       # Downloads the base images, and whatever the cache did not have; finished work is kept between attempts.
       - name: Build the service and frontend images (up to 3 attempts)
         run: |
