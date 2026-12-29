@@ -1,0 +1,5 @@
+# Java files copied on purpose between services, which share no code (docs/adr/0004-monorepo.md).
+# One pair on each line: the original, a space, the copy. scripts/check-copied-files.sh keeps the two the same.
+# The copy, and nothing else, is also in sonar.cpd.exclusions (sonar-project.properties).
+services/search-service/src/main/java/com/skyroute/search/adapters/out/http/RenewableHttpClient.java providers/provider-ignav/src/main/java/com/skyroute/ignav/adapters/out/http/RenewableHttpClient.java
+services/search-service/src/main/java/com/skyroute/search/adapters/out/http/AnswerStream.java providers/provider-ignav/src/main/java/com/skyroute/ignav/adapters/out/http/AnswerStream.java

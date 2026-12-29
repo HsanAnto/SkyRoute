@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.net.ssl.SSLHandshakeException;
@@ -49,6 +50,7 @@ public class IgnavClient implements IgnavPort {
 
     private static final Logger log = LoggerFactory.getLogger(IgnavClient.class);
 
+    private final RenewableHttpClient httpClient;
     private final RestClient restClient;
     private final boolean realCall;
     private final boolean includeAgencies;
@@ -70,11 +72,11 @@ public class IgnavClient implements IgnavPort {
             Duration linkTimeout,
             Duration connectTimeout,
             ExecutorService executor) {
-        HttpClient httpClient = HttpClient.newBuilder()
+        this.httpClient = new RenewableHttpClient(() -> HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .version(HttpClient.Version.HTTP_1_1)
-                .build();
+                .build());
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         // A second guard; the time limiters are the ones that count.
         requestFactory.setReadTimeout(searchTimeout.compareTo(linkTimeout) > 0 ? searchTimeout : linkTimeout);
@@ -137,27 +139,37 @@ public class IgnavClient implements IgnavPort {
     }
 
     private <T> IgnavAnswer<T> exchange(String path, Object request, BodyReader<T> reader, AtomicInteger status) {
-        return restClient
-                .post()
-                .uri(path)
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .body(request)
-                .exchange((sent, response) -> {
-                    status.set(response.getStatusCode().value());
-                    return read(response, reader);
-                });
+        AtomicBoolean finished = new AtomicBoolean();
+        try {
+            return restClient
+                    .post()
+                    .uri(path)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .exchange((sent, response) -> {
+                        status.set(response.getStatusCode().value());
+                        // Closed here, because RestClient would first read the rest of a too large answer.
+                        try (AnswerStream body = new AnswerStream(response.getBody())) {
+                            IgnavAnswer<T> answer = read(response, body, reader);
+                            finished.set(body.finished());
+                            return answer;
+                        }
+                    });
+        } finally {
+            if (!finished.get()) {
+                httpClient.closeUnfinished();
+            }
+        }
     }
 
-    private <T> IgnavAnswer<T> read(ClientHttpResponse response, BodyReader<T> reader) throws IOException {
-        // Closing the body here ends the connection, so the rest of a too large answer is not read.
-        try (InputStream body = response.getBody()) {
-            if (response.getStatusCode().is2xxSuccessful()) {
-                return IgnavAnswer.content(realCall, reader.read(new LimitedInputStream(body, MAX_ANSWER_BYTES)));
-            }
-            return IgnavAnswer.error(
-                    realCall, response.getStatusCode().value(), IgnavAnswers.code(body.readNBytes(MAX_ERROR_BYTES)));
+    private <T> IgnavAnswer<T> read(ClientHttpResponse response, InputStream body, BodyReader<T> reader)
+            throws IOException {
+        if (response.getStatusCode().is2xxSuccessful()) {
+            return IgnavAnswer.content(realCall, reader.read(new LimitedInputStream(body, MAX_ANSWER_BYTES)));
         }
+        return IgnavAnswer.error(
+                realCall, response.getStatusCode().value(), IgnavAnswers.code(body.readNBytes(MAX_ERROR_BYTES)));
     }
 
     /**

@@ -25,6 +25,7 @@ import com.skyroute.ignav.domain.IgnavTarget;
 import com.skyroute.ignav.domain.Itinerary;
 import com.skyroute.ignav.domain.LinkCandidate;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -44,6 +45,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -310,6 +312,39 @@ class IgnavClientTest {
 
         answers(okJson(padding + " " + small));
         assertThat(real().search(QUERY, Function.identity())).isEqualTo(IgnavAnswer.unreadable(true));
+    }
+
+    /**
+     * The rest of an answer over 5 MB is not waited for: this one would never end. Repeated, because a socket that is
+     * closed only when the client next wakes up, up to 3 s later, is closed in time in most of the runs.
+     */
+    @RepeatedTest(20)
+    void theConnectionIsClosedAsSoonAsTheAnswerIsTooLarge() throws Exception {
+        CountDownLatch closed = new CountDownLatch(1);
+        try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            EXECUTOR.submit(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.getInputStream().read(new byte[64 * 1024]);
+                    OutputStream output = socket.getOutputStream();
+                    output.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+                    byte[] spaces = " ".repeat(64 * 1024).getBytes(StandardCharsets.US_ASCII);
+                    while (true) {
+                        output.write(spaces);
+                    }
+                } catch (IOException e) {
+                    closed.countDown(); // only a closed connection ends the writing
+                }
+            });
+            IgnavTarget target = new IgnavTarget(address(server), null, false);
+
+            assertThat(client(target, false, LONG, LONG).search(QUERY, Function.identity()))
+                    .isEqualTo(IgnavAnswer.unreadable(false));
+
+            assertThat(closed.await(2, TimeUnit.SECONDS))
+                    .as("the client closed the connection")
+                    .isTrue();
+        }
     }
 
     /** The server sends the second half only after the first itinerary was mapped. */

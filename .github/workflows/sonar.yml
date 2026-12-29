@@ -49,6 +49,12 @@ jobs:
         if: env.SONAR_TOKEN != '' && env.SONAR_PROJECT_KEY != '' && env.SONAR_ORGANIZATION != ''
         with:
           fetch-depth: 0
+      # Here because this workflow runs on every pull request, also when only sonar-project.properties changes.
+      - name: Files copied between services are the same, and only they are left out of the check for copied code
+        if: env.SONAR_TOKEN != '' && env.SONAR_PROJECT_KEY != '' && env.SONAR_ORGANIZATION != ''
+        run: |
+          bash scripts/check-copied-files.sh
+          bash scripts/test-check-copied-files.sh
       - uses: actions/setup-java@v6
         if: env.SONAR_TOKEN != '' && env.SONAR_PROJECT_KEY != '' && env.SONAR_ORGANIZATION != ''
         with:
