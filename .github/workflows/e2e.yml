@@ -89,6 +89,8 @@ jobs:
         run: $COMPOSE pull --ignore-buildable --quiet
       - name: scripts/test-require-stand-in.sh (the check that stops when real Ignav calls are on)
         run: bash scripts/test-require-stand-in.sh
+      - name: scripts/test-redis-keeps-up.sh (when verify.sh may start checks again)
+        run: bash scripts/test-redis-keeps-up.sh
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
