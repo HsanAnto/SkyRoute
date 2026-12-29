@@ -15,7 +15,7 @@ Ignav needs 3 to 8 s, the other sites less than 4 s. One after the other they wo
 - The request thread starts one task for each active site on the executor of virtual threads and waits for all of them. It has no time limit of its own, because every step of a task has one.
 - A task runs the whole part of its site and always returns a result. An unexpected error is caught at its edge and becomes `ERROR` for that site.
 - The limit of a site is a fixed end time. Each call, the retry included, gets the time that is left until then. When it is over the call is cancelled, which closes its connection.
-- Each site has 50 places, shared by its searches, links and live checks. Each call has an HTTP client of its own, which is shut down when the call ends (see "A connection that stayed half open").
+- Each site has 50 places, shared by its searches, links and live checks. They share one HTTP client, which is replaced after a call that ended early (see "A connection that stayed half open").
 - `ContextExecutor` copies the correlation ID and the current span to the thread of each site, and again to the thread of each call.
 - Java's structured concurrency would fit, but it is still a preview in Java 25, so it is not used.
 
@@ -60,6 +60,21 @@ With one client for all calls of a site, the test of an answer that is too large
 | --- | --- | --- |
 | One client for all calls, Linux | 14 of 240 | 3,005 ms |
 | One client for all calls, Windows | 11 of 60 | 3,001 ms |
-| A client for each call, then `shutdownNow()`, Linux | 0 of 800 | 97 ms |
 
-`shutdownNow()` is the only public call that wakes the thread, and it ends every call of its client, so each call needs its own. That costs 0.3 ms for one call and about 12 ms when 60 start at once, and connections are no longer kept for the next search.
+The first fix gave each call a client of its own and shut it down at the end. It closed every connection at once, but the next complete load test failed: `search-service` ran out of its 384 MB of heap and `provider-ignav` filled its container. There were two reasons:
+
+- **A leak in `search-service`.** Every client stayed in memory. It happens only when the `RestClient` that is built for each call has a request interceptor, here the one for the correlation ID. What exactly holds the clients was not looked for.
+- **Late cleaning in both.** A finished client lived long enough to reach the old part of the heap, where only a full collection removes it. In a test of `provider-ignav` with 256 MB the heap filled to 232 MB, against 37 MB with one client.
+
+| Stays in `search-service` after full collections | For each call |
+| --- | --- |
+| One client for all calls | 0.5 KB |
+| A client for each call | 37 KB; all 2,199 clients still there |
+| `RenewableHttpClient` | 0.5 KB |
+| `RenewableHttpClient`, every answer closed before its end | 0 KB; 2 clients left after 2,000 calls |
+
+The second fix, `RenewableHttpClient`, keeps one client for all calls. Only when an answer was not read to its end does a new client take its place, and `shutdown()` on the old one wakes its thread and lets its other calls finish. Choosing the client and sending the request happen under one lock, so no request reaches a client that takes no new ones. In a Linux container the connection was closed within 2 s in 800 of 800 runs for each service, and 20 calls beside ten answers that were too large all ended well in 160 of 160 runs.
+
+The lesson: a fix for one resource can use up another. The unit tests, `verify.sh` and 20 searches at once all passed with the first fix; only the long load test showed the memory.
+
+`provider-ignav` made its client for Ignav in the same way and had the same fault with an answer over 5 MB: 3 of 20 connections were not closed within 2 s. It gets the same class in a change of its own.
