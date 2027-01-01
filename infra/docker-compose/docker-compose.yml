@@ -406,7 +406,7 @@ services:
     networks: [skyroute]
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     profiles: [observability]
     environment:
       GF_SECURITY_ADMIN_USER: admin
